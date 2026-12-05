@@ -1,0 +1,111 @@
+"""Decode, transform, and export pictures without writing to server files."""
+
+from dataclasses import dataclass
+from io import BytesIO
+from math import ceil, cos, radians, sin
+from pathlib import PurePosixPath
+
+from PIL import Image, ImageOps
+
+MAX_UPLOAD_MB = 20
+MAX_SIDE = 8_192
+MAX_PIXELS = 12_000_000
+
+OUTPUTS = {
+    "JPEG": (".jpg", "image/jpeg"),
+    "PNG": (".png", "image/png"),
+    "BMP": (".bmp", "image/bmp"),
+    "GIF": (".gif", "image/gif"),
+}
+
+
+@dataclass(frozen=True)
+class Export:
+    data: bytes
+    filename: str
+    mime: str
+
+
+def check_size(width, height):
+    if not (1 <= width <= MAX_SIDE and 1 <= height <= MAX_SIDE and width * height <= MAX_PIXELS):
+        raise ValueError("Images must be at most 12 megapixels and 8,192 pixels per side.")
+
+
+def open_image(upload):
+    """Load a detached, upright still image; discard input metadata."""
+    with Image.open(upload, formats=("JPEG", "PNG")) as source:
+        check_size(*source.size)
+        if getattr(source, "n_frames", 1) != 1:
+            raise ValueError("Upload a still JPEG or PNG, not an animated image.")
+        source_format = source.format
+        upright = ImageOps.exif_transpose(source)
+        if upright.has_transparency_data:
+            image = upright.convert("RGBA")
+        elif upright.mode in ("1", "L"):
+            image = upright.convert("L")
+        else:
+            image = upright.convert("RGB")
+        image.info.clear()
+    return image, source_format
+
+
+def preview(image):
+    scale = min(1, 960 / image.width, 640 / image.height)
+    if scale == 1:
+        return image
+    size = (max(1, round(image.width * scale)), max(1, round(image.height * scale)))
+    return image.resize(size, Image.Resampling.LANCZOS, reducing_gap=2.0)
+
+
+def resize(image, width, height):
+    check_size(width, height)
+    return image.resize((width, height), Image.Resampling.LANCZOS)
+
+
+def rotate(image, angle):
+    angle %= 360
+    if angle == 0:
+        return image
+    if angle in (90, 180, 270):
+        return image.transpose(getattr(Image.Transpose, f"ROTATE_{angle}"))
+
+    # Bound the expanded canvas before allocating it. The two extra pixels
+    # allow for Pillow's rounding at the negative and positive corners.
+    sine, cosine = abs(sin(radians(angle))), abs(cos(radians(angle)))
+    width, height = image.size
+    check_size(ceil(width * cosine + height * sine) + 2, ceil(width * sine + height * cosine) + 2)
+    return image.convert("RGBA").rotate(angle, Image.Resampling.BICUBIC, expand=True)
+
+
+def crop(image, left, top, right, bottom):
+    if not (0 <= left < right <= image.width and 0 <= top < bottom <= image.height):
+        raise ValueError("Choose a non-empty crop inside the current image.")
+    return image.crop((left, top, right, bottom))
+
+
+def grayscale(image):
+    gray = ImageOps.grayscale(image)
+    if image.has_transparency_data:
+        gray.putalpha(image.convert("RGBA").getchannel("A"))
+    return gray
+
+
+def export(image, source_name, output_format, quality=85):
+    suffix, mime = OUTPUTS[output_format]
+    stem = PurePosixPath(source_name.replace("\\", "/")).stem
+    stem = "".join(c if c.isalnum() or c in " -_" else "_" for c in stem)[:90].strip(" .") or "image"
+    if output_format in {"JPEG", "BMP"}:
+        if image.has_transparency_data:
+            rgba = image.convert("RGBA")
+            rgb = Image.new("RGB", rgba.size, "white")
+            rgb.paste(rgba, mask=rgba.getchannel("A"))
+            image = rgb
+        elif image.mode != "L":
+            image = image.convert("RGB")
+    elif output_format == "GIF":
+        image = image.convert("RGBA" if image.has_transparency_data else "RGB")
+
+    options = {"quality": quality, "optimize": True} if output_format == "JPEG" else {}
+    with BytesIO() as buffer:
+        image.save(buffer, output_format, **options)
+        return Export(buffer.getvalue(), stem + suffix, mime)

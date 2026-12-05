@@ -1,78 +1,40 @@
 # Image Compressor and Converter
 
-This project is a Streamlit application designed for compressing, resizing, cropping, and converting images between various formats. It provides an intuitive interface for users to upload an image and apply different modifications. This tool is ideal for users who need to quickly and easily manipulate image files without using complex software.
+A Streamlit editor by Yejju Sathya Sai. Upload a still JPEG or PNG, stack edits on one working image, and download the result as JPEG, PNG, BMP, or GIF.
 
-## Features
+## Run locally
 
-1. **Compress Image**: Compresses the given image to the specified quality. Converts the image to RGB and saves it as JPEG.
-2. **Convert Image Format**: Converts the given image to a different format (JPEG, PNG, BMP, GIF).
-3. **Resize Image**: Resizes the given image to the specified width and height.
-4. **Crop Image**: Crops the given image using specified coordinates (left, top, right, bottom).
-5. **Convert to Grayscale**: Converts the given image to grayscale.
+With Python 3.11 or newer:
 
-## Detailed Explanation of Functionalities
+```bash
+git clone https://github.com/ysathyasai/Image_Convertor.git
+cd Image_Convertor
+python -m venv .venv
+```
 
-### Compress Image
-- **Description**: Reduces the file size of the uploaded image by adjusting its quality.
-- **Usage**: Upload an image and select the desired compression quality using the slider. Click the "Compress Image" button to apply the compression.
+Activate the environment with `source .venv/bin/activate` for Bash or `.\.venv\Scripts\Activate.ps1` for PowerShell. Then run:
 
-### Convert Image Format
-- **Description**: Changes the file format of the uploaded image to one of the supported formats (JPEG, PNG, BMP, GIF).
-- **Usage**: Upload an image, select the desired format from the dropdown menu, and click the "Convert Format" button.
+```bash
+python -m pip install -r requirements.txt
+python -m streamlit run Image_Convertor.py --server.address 127.0.0.1
+```
 
-### Resize Image
-- **Description**: Adjusts the dimensions of the uploaded image to specified width and height.
-- **Usage**: Upload an image, enter the desired width and height, and click the "Resize Image" button.
+Open the local address printed by Streamlit.
 
-### Crop Image
-- **Description**: Cuts out a rectangular portion of the uploaded image using specified coordinates.
-- **Usage**: Upload an image, enter the coordinates for the left, top, right, and bottom edges, and click the "Crop Image" button.
+## Edit and export
 
-### Convert to Grayscale
-- **Description**: Converts the uploaded image to grayscale, removing all color.
-- **Usage**: Upload an image and click the "Convert to Grayscale" button.
+1. Upload a still JPEG or PNG up to 20 MB, 12 megapixels, and 8,192 pixels on either side.
+2. Choose **Resize**, **Rotate**, **Crop**, or **Grayscale**, set the controls, and select **Apply edit**. Edits build on the current image; **Reset to original** starts over. Crop coordinates refer to the current canvas. Rotation expands the canvas to avoid clipping, within the image limits.
+3. Choose an export format and select **Prepare download**. For compression, choose JPEG and lower its quality. The file is not guaranteed to be smaller than the source. Use PNG to keep full transparency; JPEG and BMP use a white background, and GIF has a reduced palette.
 
-## Getting Started
+Pillow applies camera orientation before editing and exports without source metadata. The preview is capped at 960 × 640, but the export uses the working image at full resolution. The app does not write uploads or exports to a shared directory. Hosting it remotely sends images to the Streamlit host; run it locally for images you don't want to send elsewhere.
 
-### Prerequisites
-- Ensure you have Python installed on your machine. You can download it from [python.org](https://www.python.org/downloads/).
+## Verify
 
-- Install required dependencies using the command below. Ensure `requirements.txt` is present in the project directory.
+```bash
+python -m unittest -v
+```
 
-   ```sh
-   pip install -r requirements.txt
-   ```
-## Installation
-1. Clone the repository:
-   ```sh
-   git clone https://github.com/ysathyasai/Image_Convertor.git
-   ```
-2. Navigate to the project directory in your terminal:
-   ```sh
-   cd Image_Convertor
-   ```
+Tests cover image formats and the Streamlit uploader, editing, and download flow.
 
-3. Install the dependencies:
-   ```sh
-   pip install -r requirements.txt
-   ```
-
-4. Run the Streamlit application:
-   ```sh
-   streamlit run Image_Convertor.py
-   ```
-
-5. Open your web browser and go to http://localhost:8501 to access the application (Or any ther localhost server provided in your terminal).
-
-## Usage
-1. **Upload an Image**: Use the file uploader in the sidebar to upload an image (supported formats: JPG, JPEG, PNG).
-2. **Select and Apply Modifications**: Choose the desired functionality from the sidebar, adjust the parameters, and click the corresponding button to apply the changes.
-3. **Download Processed Image**: After processing, you can view the modified image and download it using the provided link.
-
-## License
-
-This project is licensed under the Apache License 2.0. See the [LICENSE](https://github.com/ysathyasai/Image_Convertor/blob/main/LICENSE) file for details.
-
-## Contributions
-
-Any improvements, corrections, contributions, or ideas are always welcome! Feel free to open an issue or submit a pull request. For any questions or inquiries, please contact [ysathyasai.dev@gmail.com](mailto:ysathyasai.dev@gmail.com).
+[Apache License 2.0](LICENSE)

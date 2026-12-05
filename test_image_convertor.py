@@ -1,0 +1,160 @@
+from io import BytesIO
+from pathlib import Path
+import unittest
+
+from PIL import Image
+from streamlit.testing.v1 import AppTest
+
+from image_tools import crop, export, grayscale, open_image, preview, resize, rotate
+
+APP = Path(__file__).with_name("Image_Convertor.py")
+
+
+def sample(size=(80, 60), color=(200, 30, 80, 0)):
+    buffer = BytesIO()
+    Image.new("RGBA", size, color).save(buffer, "PNG")
+    return buffer.getvalue()
+
+
+class ImageTests(unittest.TestCase):
+    def test_formats_match_bytes_name_and_mime(self):
+        image, _ = open_image(BytesIO(sample()))
+        formats = {
+            "JPEG": ("sample.jpg", "image/jpeg"),
+            "PNG": ("sample.png", "image/png"),
+            "BMP": ("sample.bmp", "image/bmp"),
+            "GIF": ("sample.gif", "image/gif"),
+        }
+        for fmt, (filename, mime) in formats.items():
+            with self.subTest(fmt=fmt):
+                result = export(image, "../sample.png", fmt)
+                self.assertEqual((result.filename, result.mime), (filename, mime))
+                with Image.open(BytesIO(result.data)) as decoded:
+                    self.assertEqual((decoded.format, decoded.size), (fmt, (80, 60)))
+                    self.assertEqual(decoded.convert("RGBA").getpixel((0, 0))[3], 255 if fmt in ("JPEG", "BMP") else 0)
+                    if fmt in ("JPEG", "BMP"):
+                        self.assertEqual(decoded.convert("RGB").getpixel((0, 0)), (255, 255, 255))
+
+    def test_load_applies_exif_orientation_and_discards_source_metadata(self):
+        original = Image.new("RGB", (9, 4))
+        exif = original.getexif()
+        exif[274] = 6
+        exif[315] = "Source metadata"
+        jpg = BytesIO()
+        original.save(jpg, "JPEG", exif=exif)
+        image, fmt = open_image(jpg)
+        self.assertEqual((fmt, image.size), ("JPEG", (4, 9)))
+        with Image.open(BytesIO(export(image, "camera.jpg", fmt).data)) as result:
+            self.assertFalse(result.getexif())
+
+    def test_operations_keep_alpha_and_reject_invalid_rectangles(self):
+        image, _ = open_image(BytesIO(sample(color=(255, 0, 0, 128))))
+        edited = crop(rotate(resize(image, 64, 50), 90), 5, 5, 25, 35)
+        self.assertEqual(edited.size, (20, 30))
+        self.assertEqual(grayscale(edited).getpixel((0, 0)), (76, 128))
+        self.assertGreater(rotate(image, 45).width, image.width)
+        with self.assertRaisesRegex(ValueError, "non-empty crop"):
+            crop(edited, 5, 0, 5, 10)
+
+    def test_limits_reject_large_decode_and_transformation(self):
+        with self.assertRaisesRegex(ValueError, "12 megapixels"):
+            open_image(BytesIO(sample((8193, 1))))
+        image = Image.new("RGB", (1, 1))
+        with self.assertRaisesRegex(ValueError, "12 megapixels"):
+            resize(image, 8000, 8000)
+        with self.assertRaisesRegex(ValueError, "12 megapixels"):
+            rotate(Image.new("L", (4000, 3000)), 45)
+        self.assertEqual(preview(Image.new("RGB", (1920, 1080))).size, (960, 540))
+
+    def test_animated_png_is_rejected(self):
+        buffer = BytesIO()
+        first = Image.new("RGB", (5, 5), "black")
+        first.save(buffer, "PNG", save_all=True, append_images=[Image.new("RGB", (5, 5), "white")])
+        with self.assertRaisesRegex(ValueError, "still"):
+            open_image(buffer)
+
+
+class AppTests(unittest.TestCase):
+    def start(self):
+        return AppTest.from_file(str(APP)).run()
+
+    def button(self, app, label):
+        return next(button for button in app.button if button.label == label)
+
+    def test_upload_resize_rotate_and_download_persist_across_reruns(self):
+        app = self.start()
+        self.assertTrue(app.info)
+        app.file_uploader[0].upload("sample.png", sample(), "image/png").run()
+        self.assertFalse(app.exception)
+        app.number_input(key="resize_width").set_value(64)
+        app.number_input(key="resize_height").set_value(50)
+        self.button(app, "Apply edit").click().run()
+        self.assertEqual(app.session_state.editor["working"].size, (64, 50))
+
+        app.selectbox(key="edit_type").select("Rotate").run()
+        self.button(app, "Apply edit").click().run()
+        self.assertEqual(app.session_state.editor["working"].size, (50, 64))
+        app.selectbox(key="output_format").select("JPEG").run()
+        self.button(app, "Prepare download").click().run()
+        app.slider(key="jpeg_quality").set_value(70).run()
+
+        self.assertFalse(app.exception)
+        self.assertEqual(app.download_button[0].label, "Download sample.jpg")
+        result = app.session_state.editor["download"]
+        self.assertEqual(result.mime, "image/jpeg")
+        with Image.open(BytesIO(result.data)) as jpg:
+            self.assertEqual((jpg.format, jpg.size), ("JPEG", (50, 64)))
+
+        # Replacement resets the editor even if the new upload uses the same filename.
+        app.file_uploader[0].set_value(("sample.png", sample((30, 20)), "image/png")).run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.session_state.editor["working"].size, (30, 20))
+        self.assertFalse(app.download_button)
+        self.assertEqual(app.selectbox(key="output_format").value, "PNG")
+        app.file_uploader[0].clear().run()
+        self.assertEqual(app.session_state.editor, {})
+
+    def test_invalid_crop_and_reset_do_not_leave_stale_export(self):
+        app = self.start()
+        app.file_uploader[0].upload("sample.png", sample(), "image/png").run()
+        app.selectbox(key="edit_type").select("Crop").run()
+        next(widget for widget in app.number_input if widget.label == "Right").set_value(0)
+        self.button(app, "Apply edit").click().run()
+        self.assertIn("non-empty crop", app.error[0].value)
+        self.assertEqual(app.session_state.editor["working"].size, (80, 60))
+        next(widget for widget in app.number_input if widget.label == "Right").set_value(20)
+        self.button(app, "Apply edit").click().run()
+        self.assertEqual(app.session_state.editor["working"].size, (20, 60))
+        self.button(app, "Prepare download").click().run()
+        self.assertTrue(app.download_button)
+        self.button(app, "Reset to original").click().run()
+        self.assertEqual(app.session_state.editor["working"].size, (80, 60))
+        self.assertFalse(app.download_button)
+        self.assertFalse(app.exception)
+
+    def test_independent_sessions_can_export_the_same_filename(self):
+        sessions = []
+        for size in ((20, 30), (60, 70)):
+            app = self.start()
+            app.file_uploader[0].upload("same.png", sample(size), "image/png").run()
+            self.button(app, "Prepare download").click().run()
+            sessions.append(app)
+        for app, size in zip(sessions, ((20, 30), (60, 70))):
+            app.run()
+            self.assertEqual(app.download_button[0].label, "Download same.png")
+            with Image.open(BytesIO(app.session_state.editor["download"].data)) as decoded:
+                self.assertEqual(decoded.size, size)
+
+    def test_bad_upload_is_recoverable(self):
+        app = self.start()
+        app.file_uploader[0].upload("broken.png", b"not a picture", "image/png").run()
+        self.assertTrue(app.error)
+        self.assertFalse(app.exception)
+        self.assertFalse(app.download_button)
+        app.file_uploader[0].set_value(("fixed.png", sample(), "image/png")).run()
+        self.assertFalse(app.error)
+        self.assertEqual(app.session_state.editor["working"].size, (80, 60))
+
+
+if __name__ == "__main__":
+    unittest.main()
