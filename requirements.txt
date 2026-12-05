@@ -1,2 +1,2 @@
-streamlit>=1.30.0
-Pillow>=10.2.0
+streamlit==1.68.0
+Pillow==13.0.0
