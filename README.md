@@ -31,6 +31,8 @@ Pillow applies camera orientation before editing and converts supported embedded
 
 ## Verify
 
+[GitHub Actions](.github/workflows/python-tests.yml) runs the suite on Linux with Python 3.11 and Windows with Python 3.12 for pull requests and pushes to `main`. It uses synthetic images and does not launch a deployed app. Run the same suite locally after installing the requirements:
+
 ```bash
 python -m unittest -v
 ```
