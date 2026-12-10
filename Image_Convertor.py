@@ -1,9 +1,11 @@
 """Streamlit entry point for the Image Compressor and Converter."""
 
+from io import BytesIO
+
 import streamlit as st
 from PIL import Image
 
-from image_tools import MAX_SIDE, MAX_UPLOAD_MB, OUTPUTS, crop, export, grayscale, open_image, preview, resize, rotate
+from image_tools import MAX_SIDE, MAX_UPLOAD_MB, OUTPUTS, crop, encode_preview, export, grayscale, open_image, resize, rotate
 
 
 def operation_controls(image, *, crop_revision):
@@ -38,8 +40,8 @@ def operation_controls(image, *, crop_revision):
 
 
 def set_working(state, image):
+    state["preview"] = encode_preview(image)
     state["working"] = image
-    state["preview"] = preview(image)
     state["download"] = None
 
 
@@ -110,7 +112,9 @@ def main():
         )
 
     width, height = state["working"].size
-    st.image(state["preview"], caption=f"Current image: {width} × {height}", width="content")
+    data, preview_format = state["preview"]
+    with BytesIO(data) as rendered:
+        st.image(rendered, caption=f"Current image: {width} × {height}", width="content", output_format=preview_format)
     st.subheader("Export")
     output_format = st.selectbox(
         "Output format", tuple(OUTPUTS), index=tuple(OUTPUTS).index(state["source_format"]), key="output_format"

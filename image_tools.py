@@ -80,6 +80,15 @@ def preview(image):
     return image.resize(size, Image.Resampling.LANCZOS, reducing_gap=2.0)
 
 
+def encode_preview(image):
+    """Encode the bounded preview once per working image."""
+    thumbnail = preview(image)
+    output_format = "PNG" if thumbnail.has_transparency_data else "JPEG"
+    with BytesIO() as buffer:
+        thumbnail.save(buffer, output_format, quality=100)
+        return buffer.getvalue(), output_format
+
+
 def resize(image, width, height):
     check_size(width, height)
     return image.resize((width, height), Image.Resampling.LANCZOS)
