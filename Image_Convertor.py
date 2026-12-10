@@ -135,19 +135,23 @@ def main():
         st.caption("GIF keeps one frame, reduces colors, and rounds transparency to fully clear or opaque. Use PNG for smooth transparency.")
     elif output_format == "WEBP":
         st.caption("WebP uses lossless compression and keeps transparency. It may not be smaller than PNG.")
+    export_failed = False
     if st.button("Prepare download", type="primary"):
         try:
             state["download"] = export(state["working"], uploaded.name, output_format, quality)
         except (OSError, ValueError):
-            state["download"] = None
-            st.error("Couldn't encode the image in this format. Try PNG or a smaller image.")
+            export_failed = True
+            message = f"Couldn't prepare {output_format}. Try another format or resize the image."
+            if previous := state["download"]:
+                message += f" Your previous {previous.output_format} download is still available."
+            st.error(message)
     if result := state["download"]:
         prepared_format = result.output_format
         if result.jpeg_quality is not None:
             prepared_format += f", quality {result.jpeg_quality}"
         st.caption(f"Prepared: {prepared_format} ({len(result.data):,} bytes)")
         selected_quality = quality if output_format == "JPEG" else None
-        if (result.output_format, result.jpeg_quality) != (output_format, selected_quality):
+        if not export_failed and (result.output_format, result.jpeg_quality) != (output_format, selected_quality):
             st.warning("Export settings changed. Select Prepare download to create a file with the new settings.")
         st.download_button(f"Download {result.filename}", result.data, result.filename, result.mime, on_click="ignore")
     st.caption("By Yejju Sathya Sai")
