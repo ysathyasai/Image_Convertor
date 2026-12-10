@@ -140,6 +140,20 @@ def crop(image, left, top, right, bottom):
     return image.crop((left, top, right, bottom))
 
 
+def center_crop(image, ratio_width, ratio_height):
+    """Take the largest exact-ratio rectangle centered on the current canvas."""
+    if ratio_width < 1 or ratio_height < 1:
+        raise ValueError("Crop ratio must have positive sides.")
+    scale = min(image.width // ratio_width, image.height // ratio_height)
+    if scale == 0:
+        raise ValueError(f"The current image is too small for an exact {ratio_width}:{ratio_height} crop.")
+    width, height = scale * ratio_width, scale * ratio_height
+    if (width, height) == image.size:
+        return image
+    left, top = (image.width - width) // 2, (image.height - height) // 2
+    return crop(image, left, top, left + width, top + height)
+
+
 def grayscale(image):
     gray = ImageOps.grayscale(image)
     if image.has_transparency_data:
