@@ -57,15 +57,16 @@ def open_image(upload):
         if getattr(source, "n_frames", 1) != 1:
             raise ValueError("Upload a still JPEG or PNG, not an animated image.")
         source_format = source.format
-        upright = ImageOps.exif_transpose(source)
-        if upright.has_transparency_data:
-            image = upright.convert("RGBA")
-        elif upright.mode in ("1", "L"):
-            image = upright.convert("L")
+        # Avoid a full-size temporary copy before detaching the normalized pixels.
+        ImageOps.exif_transpose(source, in_place=True)
+        if source.has_transparency_data:
+            image = source.convert("RGBA")
+        elif source.mode in ("1", "L"):
+            image = source.convert("L")
         else:
-            image = upright.convert("RGB")
-        profile = upright.info.get("icc_profile")
-        if profile and upright.mode in ("RGB", "RGBA", "RGBX", "P", "PA"):
+            image = source.convert("RGB")
+        profile = source.info.get("icc_profile")
+        if profile and source.mode in ("RGB", "RGBA", "RGBX", "P", "PA"):
             image = normalize_rgb_profile(image, profile)
         image.info.clear()
     return image, source_format

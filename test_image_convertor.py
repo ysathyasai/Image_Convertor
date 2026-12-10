@@ -62,6 +62,28 @@ class ImageTests(unittest.TestCase):
         with Image.open(BytesIO(export(image, "camera.jpg", fmt).data)) as result:
             self.assertFalse(result.getexif())
 
+    def test_load_keeps_palette_and_color_key_alpha_after_upload_closes(self):
+        palette = Image.new("P", (2, 1))
+        palette.putpalette([200, 10, 30, 10, 20, 30])
+        palette.putdata([0, 1])
+        keyed = Image.new("RGB", (2, 1), (200, 10, 30))
+        keyed.putpixel((1, 0), (10, 20, 30))
+        for original, transparency, expected_alpha in (
+            (palette, bytes([40, 255]), 40),
+            (keyed, (200, 10, 30), 0),
+        ):
+            with self.subTest(mode=original.mode), BytesIO() as upload:
+                exif = original.getexif()
+                exif[274] = 6
+                original.save(upload, "PNG", transparency=transparency, exif=exif)
+                image, fmt = open_image(upload)
+                upload.close()
+                self.assertEqual((image.mode, image.size, fmt), ("RGBA", (1, 2), "PNG"))
+                self.assertEqual(image.info, {})
+                with Image.open(BytesIO(export(image, "alpha.png", "PNG").data)) as result:
+                    self.assertEqual(result.getpixel((0, 0)), (200, 10, 30, expected_alpha))
+                    self.assertEqual(result.getpixel((0, 1)), (10, 20, 30, 255))
+
     def test_display_p3_is_converted_to_srgb_for_preview_and_png(self):
         # Independent reference: W3C CSS Color 4 conversion for Display P3
         # (180, 100, 70) maps to approximately (193, 95, 62) in sRGB.
