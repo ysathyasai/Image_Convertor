@@ -263,6 +263,54 @@ class AppTests(unittest.TestCase):
         self.assertEqual(app.session_state.editor["working"].getpixel((0, 0)), original)
         self.assertEqual(self.crop_bounds(app), {"Left": 0, "Top": 0, "Right": 80, "Bottom": 60})
 
+    def test_undo_restores_only_previous_edit_and_invalidates_download(self):
+        app = self.start()
+        original = (100, 50, 20, 128)
+        app.file_uploader[0].upload("undo.png", sample(color=original), "image/png").run()
+        self.assertTrue(self.button(app, "Undo last edit").disabled)
+
+        app.number_input(key="resize_width").set_value(32)
+        app.number_input(key="resize_height").set_value(20)
+        self.button(app, "Apply edit").click().run()
+        intermediate = app.session_state.editor["working"].tobytes()
+        app.selectbox(key="edit_type").select("Rotate").run()
+        self.button(app, "Apply edit").click().run()
+        self.assertEqual(app.session_state.editor["working"].size, (20, 32))
+        self.assertFalse(self.button(app, "Undo last edit").disabled)
+
+        app.slider(key="angle").set_value(0)
+        self.button(app, "Apply edit").click().run()
+        self.button(app, "Prepare download").click().run()
+        self.assertTrue(app.download_button)
+        self.button(app, "Undo last edit").click().run()
+        working = app.session_state.editor["working"]
+        self.assertEqual(working.size, (32, 20))
+        self.assertEqual(working.tobytes(), intermediate)
+        self.assertFalse(app.download_button)
+        self.assertTrue(self.button(app, "Undo last edit").disabled)
+        self.button(app, "Prepare download").click().run()
+        with Image.open(BytesIO(app.session_state.editor["download"].data)) as result:
+            self.assertEqual((result.size, result.getpixel((0, 0))), (working.size, working.getpixel((0, 0))))
+        self.assertFalse(app.exception)
+
+    def test_invalid_edit_keeps_undo_and_new_upload_or_reset_clears_it(self):
+        app = self.start()
+        app.file_uploader[0].upload("same.png", sample(), "image/png").run()
+        app.selectbox(key="edit_type").select("Grayscale").run()
+        self.button(app, "Apply edit").click().run()
+        app.selectbox(key="edit_type").select("Crop").run()
+        self.set_invalid_crop(app)
+        self.assertFalse(self.button(app, "Undo last edit").disabled)
+        self.button(app, "Reset to original").click().run()
+        self.assertTrue(self.button(app, "Undo last edit").disabled)
+
+        app.selectbox(key="edit_type").select("Grayscale").run()
+        self.button(app, "Apply edit").click().run()
+        self.assertFalse(self.button(app, "Undo last edit").disabled)
+        app.file_uploader[0].set_value(("same.png", sample(color=(2, 4, 8, 255)), "image/png")).run()
+        self.assertTrue(self.button(app, "Undo last edit").disabled)
+        self.assertFalse(app.exception)
+
     def test_independent_sessions_can_export_the_same_filename(self):
         sessions = []
         for size in ((20, 30), (60, 70)):
