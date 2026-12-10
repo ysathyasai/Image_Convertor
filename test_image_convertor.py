@@ -50,6 +50,42 @@ class ImageTests(unittest.TestCase):
                     if fmt in ("JPEG", "BMP"):
                         self.assertEqual(decoded.convert("RGB").getpixel((0, 0)), (255, 255, 255))
 
+    def test_gif_has_a_fixed_alpha_cutoff_and_does_not_change_working_pixels(self):
+        colors = [(180, 30, 60, alpha) for alpha in (0, 1, 64, 127, 128, 254, 255)]
+        image = Image.new("RGBA", (len(colors), 1))
+        image.putdata(colors)
+        with Image.open(BytesIO(export(image, "edge.png", "GIF").data)) as gif:
+            self.assertEqual(gif.n_frames, 1)
+            pixels = [gif.convert("RGBA").getpixel((x, 0)) for x in range(len(colors))]
+            self.assertEqual([pixel[3] for pixel in pixels], [0, 0, 0, 0, 255, 255, 255])
+            self.assertEqual(pixels[4:], [(180, 30, 60, 255)] * 3)
+        self.assertEqual([image.getpixel((x, 0)) for x in range(len(colors))], colors)
+
+    def test_gif_keeps_opaque_colors_and_handles_all_transparent_images(self):
+        for mode, color, expected_alpha in (
+            ("RGB", (0, 0, 0), 255),
+            ("RGBA", (0, 0, 0, 128), 255),
+            ("RGBA", (30, 60, 90, 127), 0),
+            ("LA", (60, 127), 0),
+        ):
+            with self.subTest(mode=mode, color=color):
+                image = Image.new(mode, (5, 5), color)
+                with Image.open(BytesIO(export(image, "one.png", "GIF").data)) as gif:
+                    self.assertEqual("transparency" in gif.info, expected_alpha == 0)
+                    pixel = gif.convert("RGBA").getpixel((0, 0))
+                    self.assertEqual(pixel[3], expected_alpha)
+                    if expected_alpha:
+                        self.assertEqual(pixel[:3], color[:3])
+
+    def test_gif_reserves_transparency_when_the_image_has_many_colors(self):
+        image = Image.new("RGBA", (32, 32))
+        image.putdata([(i % 256, i // 4, (i * 73) % 256, 0 if i % 31 == 0 else 255)
+                       for i in range(1024)])
+        with Image.open(BytesIO(export(image, "colors.png", "GIF").data)) as gif:
+            alpha = gif.convert("RGBA").getchannel("A")
+            self.assertEqual(alpha.tobytes(), image.getchannel("A").tobytes())
+            self.assertLessEqual(len(gif.getcolors()), 256)
+
     def test_load_applies_exif_orientation_and_discards_source_metadata(self):
         original = Image.new("RGB", (9, 4))
         exif = original.getexif()

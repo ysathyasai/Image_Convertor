@@ -113,10 +113,36 @@ def grayscale(image):
     return gray
 
 
+def gif_frame(image):
+    """Map alpha to the GIF's one transparent palette entry."""
+    if not image.has_transparency_data:
+        return image.convert("RGB"), {}
+
+    alpha = image.getchannel("A") if image.mode in ("RGBA", "LA") else image.convert("RGBA").getchannel("A")
+    minimum, maximum = alpha.getextrema()
+    if minimum >= 128:
+        return image.convert("RGB"), {}
+    if maximum < 128:
+        # With no visible colors, there is nothing to quantize.
+        return Image.new("P", image.size, 0), {"transparency": 0}
+
+    mask = alpha.point([255] * 128 + [0] * 128)
+    del alpha
+    rgb = image.convert("RGB")
+    # Hidden RGB values need not compete for palette entries.
+    rgb.paste((0, 0, 0), (0, 0, *rgb.size), mask)
+    frame = rgb.quantize(colors=255)
+    palette = frame.getpalette()
+    frame.putpalette(palette + [0] * (768 - len(palette)))
+    frame.paste(255, (0, 0, *frame.size), mask)
+    return frame, {"transparency": 255}
+
+
 def export(image, source_name, output_format, quality=85):
     suffix, mime = OUTPUTS[output_format]
     stem = PurePosixPath(source_name.replace("\\", "/")).stem
     stem = "".join(c if c.isalnum() or c in " -_" else "_" for c in stem)[:90].strip(" .") or "image"
+    options = {}
     if output_format in {"JPEG", "BMP"}:
         if image.has_transparency_data:
             rgba = image.convert("RGBA")
@@ -126,9 +152,10 @@ def export(image, source_name, output_format, quality=85):
         elif image.mode != "L":
             image = image.convert("RGB")
     elif output_format == "GIF":
-        image = image.convert("RGBA" if image.has_transparency_data else "RGB")
+        image, options = gif_frame(image)
 
-    options = {"quality": quality, "optimize": True} if output_format == "JPEG" else {}
+    if output_format == "JPEG":
+        options.update(quality=quality, optimize=True)
     with BytesIO() as buffer:
         image.save(buffer, output_format, **options)
         return Export(buffer.getvalue(), stem + suffix, mime, output_format, options.get("quality"))
