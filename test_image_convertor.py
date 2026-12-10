@@ -52,6 +52,36 @@ class ImageTests(unittest.TestCase):
                     if fmt in ("JPEG", "BMP"):
                         self.assertEqual(decoded.convert("RGB").getpixel((0, 0)), (255, 255, 255))
 
+    def test_jpeg_and_bmp_keep_exact_white_matte_output(self):
+        rgba = Image.new("RGBA", (5, 1))
+        rgba.putdata([(30, 50, 90, alpha) for alpha in (0, 1, 127, 254, 255)])
+        gray_alpha = Image.new("LA", (5, 1))
+        gray_alpha.putdata([(80, alpha) for alpha in (0, 1, 127, 254, 255)])
+        palette = Image.new("P", (2, 1))
+        palette.putpalette([130, 40, 80, 10, 50, 90])
+        palette.putdata([0, 1])
+        palette.info["transparency"] = bytes([0, 255])
+        for image in (rgba, gray_alpha, palette, Image.new("RGB", (5, 1), (130, 40, 80))):
+            original = image.tobytes(), image.info.copy()
+            # Reference: previous encoder uses a detached RGBA image and separate alpha mask.
+            if image.has_transparency_data:
+                copy = image.convert("RGBA")
+                expected = Image.new("RGB", copy.size, "white")
+                expected.paste(copy, mask=copy.getchannel("A"))
+            else:
+                expected = image.convert("RGB")
+            for fmt in ("JPEG", "BMP"):
+                with self.subTest(mode=image.mode, format=fmt), BytesIO() as reference:
+                    options = {"quality": 85, "optimize": True} if fmt == "JPEG" else {}
+                    expected.save(reference, fmt, **options)
+                    result = export(image, "photo.png", fmt)
+                    self.assertEqual(result.data, reference.getvalue())
+                    with Image.open(BytesIO(result.data)) as decoded:
+                        self.assertEqual((decoded.format, decoded.size), (fmt, image.size))
+                        if fmt == "BMP" and image.has_transparency_data:
+                            self.assertEqual(decoded.getpixel((0, 0)), (255, 255, 255))
+                self.assertEqual((image.tobytes(), image.info), original)
+
     def test_webp_export_preserves_pixels_and_omits_metadata(self):
         pixels = [(201, 35, 89, 0), (4, 37, 225, 1), (100, 120, 140, 127), (132, 51, 204, 255)]
         image = Image.new("RGBA", (2, 2))
