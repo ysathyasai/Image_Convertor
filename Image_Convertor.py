@@ -5,7 +5,7 @@ from io import BytesIO
 import streamlit as st
 from PIL import Image
 
-from image_tools import MAX_SIDE, MAX_UPLOAD_MB, OUTPUTS, crop, encode_preview, export, grayscale, open_image, resize, rotate
+from image_tools import MAX_SIDE, MAX_UPLOAD_MB, OUTPUTS, crop, encode_preview, export, grayscale, open_image, resize, resize_to_fit, rotate
 
 
 def operation_controls(image, *, crop_revision):
@@ -14,6 +14,10 @@ def operation_controls(image, *, crop_revision):
         if operation == "Resize":
             width = st.number_input("Width", 1, MAX_SIDE, image.width, key="resize_width")
             height = st.number_input("Height", 1, MAX_SIDE, image.height, key="resize_height")
+            fit = st.checkbox(
+                "Fit within these dimensions", key="resize_fit",
+                help="Treat width and height as maximums. Keep proportions without enlarging the image.",
+            )
         elif operation == "Rotate":
             angle = st.slider("Counterclockwise rotation (degrees)", 0, 359, 90, key="angle")
         elif operation == "Crop":
@@ -27,6 +31,8 @@ def operation_controls(image, *, crop_revision):
     if not apply:
         return None
     if operation == "Resize":
+        if fit:
+            return resize_to_fit(image, width, height)
         if (width, height) == image.size:
             return image
         return resize(image, width, height)
@@ -86,7 +92,7 @@ def main():
     if state.get("upload_id") != uploaded.file_id:
         set_upload(state, uploaded)
         st.session_state["crop_revision"] += 1
-        for key in ("resize_width", "resize_height", "angle", "output_format", "jpeg_quality"):
+        for key in ("resize_width", "resize_height", "resize_fit", "angle", "output_format", "jpeg_quality"):
             st.session_state.pop(key, None)
     if "error" in state:
         st.error(state["error"])

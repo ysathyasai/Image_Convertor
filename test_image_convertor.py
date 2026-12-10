@@ -7,7 +7,7 @@ from unittest.mock import patch
 from PIL import Image, ImageCms
 from streamlit.testing.v1 import AppTest
 
-from image_tools import crop, encode_preview, export, grayscale, open_image, preview, resize, rotate
+from image_tools import crop, encode_preview, export, grayscale, open_image, preview, resize, resize_to_fit, rotate
 
 APP = Path(__file__).with_name("Image_Convertor.py")
 
@@ -162,6 +162,26 @@ class ImageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "non-empty crop"):
             crop(edited, 5, 0, 5, 10)
 
+    def test_resize_to_fit_rounds_and_never_exceeds_the_box(self):
+        for original, bounds, expected in (
+            ((1000, 600), (800, 800), (800, 480)),
+            ((600, 1000), (800, 800), (480, 800)),
+            ((8, 5), (4, 9), (4, 3)),
+            ((8192, 1), (2, 2), (2, 1)),
+            ((1, 8192), (2, 2), (1, 2)),
+            ((8192, 2), (4096, 8192), (4096, 1)),
+            ((250, 100), (8192, 8192), (250, 100)),
+        ):
+            with self.subTest(original=original, bounds=bounds):
+                image = Image.new("RGBA", original, (30, 60, 90, 128))
+                result = resize_to_fit(image, *bounds)
+                self.assertEqual((result.mode, result.size, result.getpixel((0, 0))[-1]),
+                                 ("RGBA", expected, 128))
+                if expected == original:
+                    self.assertIs(result, image)
+        with self.assertRaisesRegex(ValueError, "Resize bounds"):
+            resize_to_fit(Image.new("RGB", (5, 5)), 8193, 2)
+
     def test_preview_keeps_existing_encoding_and_size(self):
         for mode, color, fmt in (
             ("L", 160, "JPEG"),
@@ -204,6 +224,33 @@ class AppTests(unittest.TestCase):
 
     def button(self, app, label):
         return next(button for button in app.button if button.label == label)
+
+    def test_fit_resize_exports_without_stretching_and_keeps_undo_on_no_op(self):
+        app = self.start()
+        app.file_uploader[0].upload("wide.png", sample((1000, 600), (50, 80, 120, 128)), "image/png").run()
+        app.number_input(key="resize_width").set_value(800)
+        app.number_input(key="resize_height").set_value(800)
+        app.checkbox(key="resize_fit").set_value(True)
+        self.button(app, "Apply edit").click().run()
+        state = app.session_state.editor
+        self.assertEqual(state["working"].size, (800, 480))
+        self.button(app, "Prepare download").click().run()
+        with Image.open(BytesIO(app.session_state.editor["download"].data)) as result:
+            self.assertEqual((result.size, result.mode), ((800, 480), "RGBA"))
+            self.assertEqual(result.getpixel((0, 0))[-1], 128)
+
+        self.button(app, "Apply edit").click().run()
+        self.assertTrue(app.download_button)
+        self.assertFalse(self.button(app, "Undo last edit").disabled)
+        self.button(app, "Undo last edit").click().run()
+        self.assertEqual(app.session_state.editor["working"].size, (1000, 600))
+
+        app.checkbox(key="resize_fit").set_value(False)
+        app.number_input(key="resize_width").set_value(800)
+        app.number_input(key="resize_height").set_value(800)
+        self.button(app, "Apply edit").click().run()
+        self.assertEqual(app.session_state.editor["working"].size, (800, 800))
+        self.assertFalse(app.exception)
 
     def test_preview_encodes_only_when_the_working_image_changes(self):
         fixture = sample((1600, 1000), (150, 60, 10, 100))
