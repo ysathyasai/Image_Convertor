@@ -179,6 +179,58 @@ class AppTests(unittest.TestCase):
         self.assertFalse(app.download_button)
         self.assertFalse(app.exception)
 
+    def set_invalid_crop(self, app):
+        next(widget for widget in app.number_input if widget.label == "Left").set_value(12)
+        next(widget for widget in app.number_input if widget.label == "Right").set_value(0)
+        self.button(app, "Apply edit").click().run()
+        self.assertIn("non-empty crop", app.error[0].value)
+        self.assertEqual(app.session_state.editor["working"].size, (80, 60))
+
+    def crop_bounds(self, app):
+        return {widget.label: widget.value for widget in app.number_input}
+
+    def test_same_size_replacement_drops_crop_draft_and_old_download(self):
+        app = self.start()
+        app.file_uploader[0].upload("same.png", sample(color=(10, 20, 30, 255)), "image/png").run()
+        self.button(app, "Prepare download").click().run()
+        old_id = app.session_state.editor["upload_id"]
+        self.assertTrue(app.download_button)
+        app.selectbox(key="edit_type").select("Crop").run()
+        self.set_invalid_crop(app)
+        app.run()
+        self.assertEqual(self.crop_bounds(app), {"Left": 12, "Top": 0, "Right": 0, "Bottom": 60})
+        self.assertTrue(app.download_button)
+
+        replacement = (220, 180, 40, 255)
+        app.file_uploader[0].set_value(("same.png", sample(color=replacement), "image/png")).run()
+        self.assertNotEqual(app.session_state.editor["upload_id"], old_id)
+        self.assertEqual(app.selectbox(key="edit_type").value, "Crop")
+        self.assertFalse(app.exception)
+        self.assertFalse(app.error)
+        self.assertFalse(app.download_button)
+        self.assertEqual(self.crop_bounds(app), {"Left": 0, "Top": 0, "Right": 80, "Bottom": 60})
+        self.button(app, "Apply edit").click().run()
+        self.button(app, "Prepare download").click().run()
+        with Image.open(BytesIO(app.session_state.editor["download"].data)) as exported:
+            self.assertEqual(exported.size, (80, 60))
+            self.assertEqual(exported.convert("RGBA").getpixel((0, 0)), replacement)
+
+    def test_reset_after_same_size_edit_clears_crop_draft(self):
+        app = self.start()
+        original = (10, 20, 30, 255)
+        app.file_uploader[0].upload("sample.png", sample(color=original), "image/png").run()
+        app.selectbox(key="edit_type").select("Grayscale").run()
+        self.button(app, "Apply edit").click().run()
+        self.assertEqual(app.session_state.editor["working"].size, (80, 60))
+        self.assertNotEqual(app.session_state.editor["working"].mode, "RGBA")
+        app.selectbox(key="edit_type").select("Crop").run()
+        self.set_invalid_crop(app)
+        self.button(app, "Reset to original").click().run()
+        self.assertFalse(app.error)
+        self.assertFalse(app.download_button)
+        self.assertEqual(app.session_state.editor["working"].getpixel((0, 0)), original)
+        self.assertEqual(self.crop_bounds(app), {"Left": 0, "Top": 0, "Right": 80, "Bottom": 60})
+
     def test_independent_sessions_can_export_the_same_filename(self):
         sessions = []
         for size in ((20, 30), (60, 70)):

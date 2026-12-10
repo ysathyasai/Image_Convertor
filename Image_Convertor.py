@@ -6,7 +6,7 @@ from PIL import Image
 from image_tools import MAX_SIDE, MAX_UPLOAD_MB, OUTPUTS, crop, export, grayscale, open_image, preview, resize, rotate
 
 
-def operation_controls(image):
+def operation_controls(image, *, crop_revision):
     operation = st.selectbox("Edit type", ("Resize", "Rotate", "Crop", "Grayscale"), key="edit_type")
     with st.form("edit"):
         if operation == "Resize":
@@ -15,8 +15,8 @@ def operation_controls(image):
         elif operation == "Rotate":
             angle = st.slider("Counterclockwise rotation (degrees)", 0, 359, 90, key="angle")
         elif operation == "Crop":
-            # Include the current size so a new canvas starts with valid coordinates.
-            bounds = f"{image.width}x{image.height}"
+            # A replacement or reset gets fresh bounds even at the same dimensions.
+            bounds = f"{crop_revision}_{image.width}x{image.height}"
             left = st.number_input("Left", 0, image.width, key=f"left_{bounds}")
             top = st.number_input("Top", 0, image.height, key=f"top_{bounds}")
             right = st.number_input("Right", 0, image.width, image.width, key=f"right_{bounds}")
@@ -62,12 +62,14 @@ def main():
     st.caption("Edit a JPEG or PNG, then download the result in the format you need.")
     uploaded = st.file_uploader("Choose an image", type=("jpg", "jpeg", "png"), max_upload_size=MAX_UPLOAD_MB)
     state = st.session_state.setdefault("editor", {})
+    st.session_state.setdefault("crop_revision", 0)
     if uploaded is None:
         state.clear()
         st.info("Upload a still JPEG or PNG to get started (up to 20 MB and 12 megapixels).")
         return
     if state.get("upload_id") != uploaded.file_id:
         set_upload(state, uploaded)
+        st.session_state["crop_revision"] += 1
         for key in ("resize_width", "resize_height", "angle", "output_format", "jpeg_quality"):
             st.session_state.pop(key, None)
     if "error" in state:
@@ -76,10 +78,11 @@ def main():
 
     if st.button("Reset to original", disabled=state["working"] is state["original"]):
         set_working(state, state["original"])
+        st.session_state["crop_revision"] += 1
         for key in ("resize_width", "resize_height", "angle"):
             st.session_state.pop(key, None)
     try:
-        updated = operation_controls(state["working"])
+        updated = operation_controls(state["working"], crop_revision=st.session_state["crop_revision"])
     except ValueError as error:
         st.error(str(error))
     else:
