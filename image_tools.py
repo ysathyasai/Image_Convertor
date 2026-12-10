@@ -126,6 +126,14 @@ def rotate(image, angle):
     return rgba.rotate(angle, Image.Resampling.BICUBIC, expand=True)
 
 
+def flip(image, *, vertical=False):
+    """Reflect pixels without resampling, retaining image size and alpha."""
+    if (image.height if vertical else image.width) == 1:
+        return image
+    method = Image.Transpose.FLIP_TOP_BOTTOM if vertical else Image.Transpose.FLIP_LEFT_RIGHT
+    return image.transpose(method)
+
+
 def crop(image, left, top, right, bottom):
     if not (0 <= left < right <= image.width and 0 <= top < bottom <= image.height):
         raise ValueError("Choose a non-empty crop inside the current image.")

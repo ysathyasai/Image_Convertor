@@ -8,7 +8,7 @@ from PIL import Image, ImageCms
 from PIL.PngImagePlugin import PngInfo
 from streamlit.testing.v1 import AppTest
 
-from image_tools import crop, encode_preview, export, grayscale, open_image, preview, resize, resize_to_fit, rotate
+from image_tools import crop, encode_preview, export, flip, grayscale, open_image, preview, resize, resize_to_fit, rotate
 
 APP = Path(__file__).with_name("Image_Convertor.py")
 
@@ -217,6 +217,12 @@ class ImageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "non-empty crop"):
             crop(edited, 5, 0, 5, 10)
 
+    def test_flip_of_a_single_pixel_axis_keeps_the_working_image(self):
+        narrow = Image.new("RGBA", (1, 4), (10, 20, 30, 128))
+        wide = Image.new("LA", (4, 1), (100, 128))
+        self.assertIs(flip(narrow), narrow)
+        self.assertIs(flip(wide, vertical=True), wide)
+
     def test_arbitrary_rotation_keeps_the_same_pixels_and_does_not_copy_rgba_first(self):
         image = Image.new("RGBA", (31, 17), (199, 35, 83, 128))
         image.putpixel((0, 2), (20, 40, 60, 0))
@@ -303,6 +309,35 @@ class AppTests(unittest.TestCase):
 
     def button(self, app, label):
         return next(button for button in app.button if button.label == label)
+
+    def test_flip_both_directions_with_download_undo_and_reset(self):
+        original = Image.new("RGBA", (3, 2))
+        pixels = [(100 + i, 60, 10, 30 * i) for i in range(6)]
+        original.putdata(pixels)
+        with BytesIO() as fixture:
+            original.save(fixture, "PNG")
+            source = fixture.getvalue()
+        app = self.start()
+        app.file_uploader[0].upload("mirror.png", source, "image/png").run()
+        self.button(app, "Prepare download").click().run()
+        app.selectbox(key="edit_type").select("Flip").run()
+        self.button(app, "Apply edit").click().run()
+        self.assertFalse(app.download_button)
+        self.button(app, "Prepare download").click().run()
+        with Image.open(BytesIO(app.session_state.editor["download"].data)) as decoded:
+            self.assertEqual((decoded.size, decoded.mode), ((3, 2), "RGBA"))
+            self.assertEqual(decoded.tobytes(), b"".join(bytes(pixels[i]) for i in (2, 1, 0, 5, 4, 3)))
+        app.selectbox(key="flip_direction").select("Top to bottom")
+        self.button(app, "Apply edit").click().run()
+        self.assertFalse(app.download_button)
+        expected = b"".join(bytes(pixels[i]) for i in (5, 4, 3, 2, 1, 0))
+        self.assertEqual(app.session_state.editor["working"].tobytes(), expected)
+        self.button(app, "Undo last edit").click().run()
+        expected = b"".join(bytes(pixels[i]) for i in (2, 1, 0, 5, 4, 3))
+        self.assertEqual(app.session_state.editor["working"].tobytes(), expected)
+        self.button(app, "Reset to original").click().run()
+        self.assertEqual(app.session_state.editor["working"].tobytes(), original.tobytes())
+        self.assertFalse(app.exception)
 
     def test_download_size_compares_actual_prepared_bytes_to_upload(self):
         image = Image.new("RGBA", (80, 60), (150, 60, 10, 128))
