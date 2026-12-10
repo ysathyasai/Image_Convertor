@@ -78,6 +78,15 @@ def set_upload(state, uploaded):
         set_working(state, original)
 
 
+def download_size_comparison(upload_bytes, download_bytes):
+    difference = download_bytes - upload_bytes
+    original = f"Original upload: {upload_bytes:,} bytes."
+    if difference == 0:
+        return f"{original} This download is the same size."
+    direction = "larger" if difference > 0 else "smaller"
+    return f"{original} This download is {abs(difference):,} bytes {direction}."
+
+
 def main():
     st.set_page_config(page_title="Image Compressor and Converter")
     st.title("Image Compressor and Converter")
@@ -149,7 +158,9 @@ def main():
         prepared_format = result.output_format
         if result.jpeg_quality is not None:
             prepared_format += f", quality {result.jpeg_quality}"
-        st.caption(f"Prepared: {prepared_format} ({len(result.data):,} bytes)")
+        size = len(result.data)
+        st.caption(f"Prepared: {prepared_format} ({size:,} bytes)")
+        st.caption(download_size_comparison(uploaded.size, size))
         selected_quality = quality if output_format == "JPEG" else None
         if not export_failed and (result.output_format, result.jpeg_quality) != (output_format, selected_quality):
             st.warning("Export settings changed. Select Prepare download to create a file with the new settings.")

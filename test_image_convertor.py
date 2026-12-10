@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from PIL import Image, ImageCms
+from PIL.PngImagePlugin import PngInfo
 from streamlit.testing.v1 import AppTest
 
 from image_tools import crop, encode_preview, export, grayscale, open_image, preview, resize, resize_to_fit, rotate
@@ -278,6 +279,51 @@ class AppTests(unittest.TestCase):
 
     def button(self, app, label):
         return next(button for button in app.button if button.label == label)
+
+    def test_download_size_compares_actual_prepared_bytes_to_upload(self):
+        image = Image.new("RGBA", (80, 60), (150, 60, 10, 128))
+        with BytesIO() as source:
+            metadata = PngInfo()
+            metadata.add_text("Comment", "Synthetic padding for this test." * 64)
+            image.save(source, "PNG", pnginfo=metadata)
+            fixture = source.getvalue()
+
+        app = self.start()
+        app.file_uploader[0].upload("size.png", fixture, "image/png").run()
+
+        def caption():
+            return [item.value for item in app.caption if item.value.startswith("Original upload:")]
+
+        self.assertEqual(caption(), [])
+        self.button(app, "Prepare download").click().run()
+        prepared = app.session_state.editor["download"]
+        shrink = len(fixture) - len(prepared.data)
+        self.assertGreater(shrink, 0)
+        expected = f"Original upload: {len(fixture):,} bytes. This download is {shrink:,} bytes smaller."
+        self.assertEqual(caption(), [expected])
+
+        app.selectbox(key="output_format").select("WEBP").run()
+        with patch("image_tools.features.check", return_value=False):
+            self.button(app, "Prepare download").click().run()
+        self.assertEqual(caption(), [expected])
+
+        app.selectbox(key="output_format").select("BMP").run()
+        self.assertEqual(caption(), [expected])
+        self.button(app, "Prepare download").click().run()
+        growth = len(app.session_state.editor["download"].data) - len(fixture)
+        self.assertGreater(growth, 0)
+        self.assertEqual(caption(), [
+            f"Original upload: {len(fixture):,} bytes. This download is {growth:,} bytes larger."
+        ])
+        app.number_input(key="resize_width").set_value(35)
+        self.button(app, "Apply edit").click().run()
+        self.assertEqual(caption(), [])
+        replacement = sample((80, 60))
+        app.file_uploader[0].set_value(("size.png", replacement, "image/png")).run()
+        self.assertEqual(caption(), [])
+        self.button(app, "Prepare download").click().run()
+        self.assertEqual(caption(), [f"Original upload: {len(replacement):,} bytes. This download is the same size."])
+        self.assertFalse(app.exception)
 
     def test_failed_export_preserves_the_previous_file_until_edit_or_retry(self):
         app = self.start()
