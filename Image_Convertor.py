@@ -5,11 +5,11 @@ from io import BytesIO
 import streamlit as st
 from PIL import Image
 
-from image_tools import MAX_SIDE, MAX_UPLOAD_MB, OUTPUTS, crop, encode_preview, export, grayscale, open_image, resize, resize_to_fit, rotate
+from image_tools import MAX_SIDE, MAX_UPLOAD_MB, OUTPUTS, crop, encode_preview, export, flip, grayscale, open_image, resize, resize_to_fit, rotate
 
 
 def operation_controls(image, *, crop_revision):
-    operation = st.selectbox("Edit type", ("Resize", "Rotate", "Crop", "Grayscale"), key="edit_type")
+    operation = st.selectbox("Edit type", ("Resize", "Rotate", "Flip", "Crop", "Grayscale"), key="edit_type")
     with st.form("edit"):
         if operation == "Resize":
             width = st.number_input("Width", 1, MAX_SIDE, image.width, key="resize_width")
@@ -20,6 +20,8 @@ def operation_controls(image, *, crop_revision):
             )
         elif operation == "Rotate":
             angle = st.slider("Counterclockwise rotation (degrees)", 0, 359, 90, key="angle")
+        elif operation == "Flip":
+            direction = st.selectbox("Flip direction", ("Left to right", "Top to bottom"), key="flip_direction")
         elif operation == "Crop":
             # A replacement or reset gets fresh bounds even at the same dimensions.
             bounds = f"{crop_revision}_{image.width}x{image.height}"
@@ -38,6 +40,8 @@ def operation_controls(image, *, crop_revision):
         return resize(image, width, height)
     if operation == "Rotate":
         return rotate(image, angle)
+    if operation == "Flip":
+        return flip(image, vertical=direction == "Top to bottom")
     if operation == "Crop":
         if (left, top, right, bottom) == (0, 0, image.width, image.height):
             return image
@@ -101,7 +105,7 @@ def main():
     if state.get("upload_id") != uploaded.file_id:
         set_upload(state, uploaded)
         st.session_state["crop_revision"] += 1
-        for key in ("resize_width", "resize_height", "resize_fit", "angle", "output_format", "jpeg_quality"):
+        for key in ("resize_width", "resize_height", "resize_fit", "angle", "flip_direction", "output_format", "jpeg_quality"):
             st.session_state.pop(key, None)
     if "error" in state:
         st.error(state["error"])
