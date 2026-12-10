@@ -217,6 +217,30 @@ class ImageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "non-empty crop"):
             crop(edited, 5, 0, 5, 10)
 
+    def test_arbitrary_rotation_keeps_the_same_pixels_and_does_not_copy_rgba_first(self):
+        image = Image.new("RGBA", (31, 17), (199, 35, 83, 128))
+        image.putpixel((0, 2), (20, 40, 60, 0))
+        before = image.tobytes()
+        expected = image.convert("RGBA").rotate(29, Image.Resampling.BICUBIC, expand=True)
+        real_convert = Image.Image.convert
+
+        def track_convert(current, mode=None, *args, **kwargs):
+            if current is image and mode == "RGBA":
+                self.fail("Rotation should reuse the already RGBA source")
+            return real_convert(current, mode, *args, **kwargs)
+
+        with patch.object(Image.Image, "convert", track_convert):
+            result = rotate(image, 29)
+        self.assertEqual((result.mode, result.size, result.tobytes()),
+                         (expected.mode, expected.size, expected.tobytes()))
+        self.assertEqual(image.tobytes(), before)
+
+        opaque = Image.new("RGB", (31, 17), (30, 70, 110))
+        expected = opaque.convert("RGBA").rotate(29, Image.Resampling.BICUBIC, expand=True)
+        result = rotate(opaque, 29)
+        self.assertEqual((result.mode, result.size, result.tobytes()),
+                         (expected.mode, expected.size, expected.tobytes()))
+
     def test_resize_to_fit_rounds_and_never_exceeds_the_box(self):
         for original, bounds, expected in (
             ((1000, 600), (800, 800), (800, 480)),
