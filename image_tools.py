@@ -170,11 +170,12 @@ def export(image, source_name, output_format, quality=85):
     options = {}
     if output_format in {"JPEG", "BMP"}:
         if image.has_transparency_data:
-            rgba = image.convert("RGBA")
+            rgba = image if image.mode == "RGBA" else image.convert("RGBA")
             rgb = Image.new("RGB", rgba.size, "white")
-            rgb.paste(rgba, mask=rgba.getchannel("A"))
+            # Pillow uses the alpha band directly when the mask is RGBA.
+            rgb.paste(rgba, mask=rgba)
             image = rgb
-        elif image.mode != "L":
+        elif image.mode not in ("RGB", "L"):
             image = image.convert("RGB")
     elif output_format == "GIF":
         image, options = gif_frame(image)
