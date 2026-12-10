@@ -27,7 +27,7 @@ Open the local address printed by Streamlit.
 2. Choose **Resize**, **Rotate**, **Crop**, or **Grayscale**, set the controls, and select **Apply edit**. Edits build on the current image; **Reset to original** starts over. Crop coordinates refer to the current canvas. Rotation expands the canvas to avoid clipping, within the image limits.
 3. Choose an export format and select **Prepare download**. For compression, choose JPEG and lower its quality. The file is not guaranteed to be smaller than the source. Use PNG to keep full transparency; JPEG and BMP use a white background, and GIF has a reduced palette.
 
-Pillow applies camera orientation before editing and exports without source metadata. The preview is capped at 960 × 640, but the export uses the working image at full resolution. The app does not write uploads or exports to a shared directory. Hosting it remotely sends images to the Streamlit host; run it locally for images you don't want to send elsewhere.
+Pillow applies camera orientation before editing and converts supported embedded RGB profiles (such as Display P3) to sRGB before stripping source metadata. Untagged images and images with malformed or unsupported profiles keep the standard decode behavior. Exports do not include the original profile or camera metadata. The preview is capped at 960 × 640, but the export uses the working image at full resolution. The app does not write uploads or exports to a shared directory. Hosting it remotely sends images to the Streamlit host; run it locally for images you don't want to send elsewhere.
 
 ## Verify
 

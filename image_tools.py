@@ -5,7 +5,7 @@ from io import BytesIO
 from math import ceil, cos, radians, sin
 from pathlib import PurePosixPath
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageCms, ImageOps
 
 MAX_UPLOAD_MB = 20
 MAX_SIDE = 8_192
@@ -31,6 +31,23 @@ def check_size(width, height):
         raise ValueError("Images must be at most 12 megapixels and 8,192 pixels per side.")
 
 
+def normalize_rgb_profile(image, profile_bytes):
+    """Transform RGB pixels to sRGB without changing alpha."""
+    try:
+        source_profile = ImageCms.ImageCmsProfile(BytesIO(profile_bytes))
+        if source_profile.profile.xcolor_space.strip() != "RGB":
+            return image
+        srgb = ImageCms.createProfile("sRGB")
+        rgb = image if image.mode == "RGB" else image.convert("RGB")
+        converted = ImageCms.profileToProfile(rgb, source_profile, srgb, outputMode="RGB")
+    except (OSError, ValueError, ImageCms.PyCMSError):
+        # Unusable tags take the same path as untagged uploads.
+        return image
+    if image.mode == "RGBA":
+        converted.putalpha(image.getchannel("A"))
+    return converted
+
+
 def open_image(upload):
     """Load a detached, upright still image; discard input metadata."""
     with Image.open(upload, formats=("JPEG", "PNG")) as source:
@@ -45,6 +62,9 @@ def open_image(upload):
             image = upright.convert("L")
         else:
             image = upright.convert("RGB")
+        profile = upright.info.get("icc_profile")
+        if profile and upright.mode in ("RGB", "RGBA", "RGBX", "P", "PA"):
+            image = normalize_rgb_profile(image, profile)
         image.info.clear()
     return image, source_format
 

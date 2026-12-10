@@ -1,13 +1,28 @@
+from base64 import b64decode
 from io import BytesIO
 from pathlib import Path
 import unittest
 
-from PIL import Image
+from PIL import Image, ImageCms
 from streamlit.testing.v1 import AppTest
 
 from image_tools import crop, export, grayscale, open_image, preview, resize, rotate
 
 APP = Path(__file__).with_name("Image_Convertor.py")
+
+# CC0 DisplayP3-v4.icc from saucecontrol/Compact-ICC-Profiles:
+# https://github.com/saucecontrol/Compact-ICC-Profiles/blob/bdd84663061bc4ae95ca70decff54f581e27f702/profiles/DisplayP3-v4.icc
+DISPLAY_P3 = b64decode(
+    "AAAB4GxjbXMEIAAAbW50clJHQiBYWVogB+IAAwAUAAkADgAdYWNzcE1TRlQAAAAAc2F3c2N0cmwA"
+    "AAAAAAAAAAAAAAAAAPbWAAEAAAAA0y1oYW5kwzc6zlf4VsuhS9h6V6sQYQAAAAAAAAAAAAAAAAAA"
+    "AAAAAAAAAAAAAAAAAAAAAAAKZGVzYwAAAPwAAAAiY3BydAAAASAAAAAid3RwdAAAAUQAAAAUY2hh"
+    "ZAAAAVgAAAAsclhZWgAAAYQAAAAUZ1hZWgAAAZgAAAAUYlhZWgAAAawAAAAUclRSQwAAAcAAAAAg"
+    "Z1RSQwAAAcAAAAAgYlRSQwAAAcAAAAAgbWx1YwAAAAAAAAABAAAADGVuVVMAAAAGAAAAHABzAFAA"
+    "MwAAbWx1YwAAAAAAAAABAAAADGVuVVMAAAAGAAAAHABDAEMAMAAAWFlaIAAAAAAAAPbWAAEAAAAA"
+    "0y1zZjMyAAAAAAABDEIAAAXe///zJQAAB5MAAP2Q///7of///aIAAAPcAADAblhZWiAAAAAAAACD"
+    "3wAAPb////+7WFlaIAAAAAAAAEq/AACxNwAACrlYWVogAAAAAAAAKDgAABEKAADIuXBhcmEAAAAA"
+    "AAMAAAACZmkAAPKnAAANWQAAE9AAAApb"
+)
 
 
 def sample(size=(80, 60), color=(200, 30, 80, 0)):
@@ -46,6 +61,38 @@ class ImageTests(unittest.TestCase):
         self.assertEqual((fmt, image.size), ("JPEG", (4, 9)))
         with Image.open(BytesIO(export(image, "camera.jpg", fmt).data)) as result:
             self.assertFalse(result.getexif())
+
+    def test_display_p3_is_converted_to_srgb_for_preview_and_png(self):
+        # Independent reference: W3C CSS Color 4 conversion for Display P3
+        # (180, 100, 70) maps to approximately (193, 95, 62) in sRGB.
+        for mode, pixel in (("RGB", (180, 100, 70)), ("RGBA", (180, 100, 70, 128))):
+            with self.subTest(mode=mode):
+                source = BytesIO()
+                original = Image.new(mode, (3, 2), pixel)
+                exif = original.getexif()
+                exif[274] = 6
+                exif[315] = "Synthetic camera metadata"
+                original.save(source, "PNG", icc_profile=DISPLAY_P3, exif=exif)
+                image, fmt = open_image(source)
+                self.assertEqual((image.mode, image.size, fmt), (mode, (2, 3), "PNG"))
+                for measured, expected in zip(preview(image).getpixel((0, 0))[:3], (193, 95, 62)):
+                    self.assertAlmostEqual(measured, expected, delta=2)
+                self.assertEqual(image.getpixel((0, 0))[3:], pixel[3:])
+                with Image.open(BytesIO(export(image, "wide.png", "PNG").data)) as result:
+                    self.assertEqual(result.getpixel((0, 0)), image.getpixel((0, 0)))
+                    self.assertNotIn("icc_profile", result.info)
+                    self.assertFalse(result.getexif())
+
+    def test_missing_srgb_and_invalid_profiles_leave_rgb_values_unchanged(self):
+        srgb = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+        for profile in (None, srgb, b"not an ICC profile"):
+            with self.subTest(profile=profile is not None):
+                source = BytesIO()
+                options = {"icc_profile": profile} if profile is not None else {}
+                Image.new("RGB", (1, 1), (180, 100, 70)).save(source, "PNG", **options)
+                image, _ = open_image(source)
+                self.assertEqual(image.getpixel((0, 0)), (180, 100, 70))
+                self.assertEqual(image.info, {})
 
     def test_operations_keep_alpha_and_reject_invalid_rectangles(self):
         image, _ = open_image(BytesIO(sample(color=(255, 0, 0, 128))))
