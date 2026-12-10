@@ -279,6 +279,34 @@ class AppTests(unittest.TestCase):
     def button(self, app, label):
         return next(button for button in app.button if button.label == label)
 
+    def test_failed_export_preserves_the_previous_file_until_edit_or_retry(self):
+        app = self.start()
+        app.file_uploader[0].upload("last-good.png", sample(), "image/png").run()
+        self.button(app, "Prepare download").click().run()
+        prepared = app.session_state.editor["download"]
+
+        app.selectbox(key="output_format").select("WEBP").run()
+        with patch("image_tools.features.check", return_value=False):
+            self.button(app, "Prepare download").click().run()
+        self.assertEqual(app.session_state.editor["download"], prepared)
+        self.assertIn("previous PNG", app.error[0].value)
+        self.assertFalse(app.warning)
+        self.assertEqual(app.download_button[0].label, "Download last-good.png")
+
+        self.button(app, "Prepare download").click().run()
+        self.assertFalse(app.error)
+        self.assertEqual(app.download_button[0].label, "Download last-good.webp")
+
+        app.number_input(key="resize_width").set_value(35)
+        self.button(app, "Apply edit").click().run()
+        with patch("image_tools.features.check", return_value=False):
+            self.button(app, "Prepare download").click().run()
+        self.assertIn("Couldn't prepare WEBP", app.error[0].value)
+        self.assertNotIn("previous", app.error[0].value)
+        self.assertIsNone(app.session_state.editor["download"])
+        self.assertFalse(app.download_button)
+        self.assertFalse(app.exception)
+
     def test_webp_download_uses_a_matching_format_without_replacing_prepared_bytes_early(self):
         app = self.start()
         app.file_uploader[0].upload("image.png", sample(color=(150, 60, 10, 128)), "image/png").run()
