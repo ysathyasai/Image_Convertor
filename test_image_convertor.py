@@ -2,11 +2,12 @@ from base64 import b64decode
 from io import BytesIO
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 from PIL import Image, ImageCms
 from streamlit.testing.v1 import AppTest
 
-from image_tools import crop, export, grayscale, open_image, preview, resize, rotate
+from image_tools import crop, encode_preview, export, grayscale, open_image, preview, resize, rotate
 
 APP = Path(__file__).with_name("Image_Convertor.py")
 
@@ -161,6 +162,24 @@ class ImageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "non-empty crop"):
             crop(edited, 5, 0, 5, 10)
 
+    def test_preview_keeps_existing_encoding_and_size(self):
+        for mode, color, fmt in (
+            ("L", 160, "JPEG"),
+            ("RGB", (80, 120, 160), "JPEG"),
+            ("RGBA", (80, 120, 160, 64), "PNG"),
+            ("LA", (160, 64), "PNG"),
+        ):
+            with self.subTest(mode=mode):
+                image = Image.new(mode, (1600, 1000), color)
+                data, kind = encode_preview(image)
+                with BytesIO() as previous:
+                    preview(image).save(previous, fmt, quality=100)
+                    self.assertEqual(data, previous.getvalue())
+                with Image.open(BytesIO(data)) as rendered:
+                    self.assertEqual((kind, rendered.format, rendered.size), (fmt, fmt, (960, 600)))
+                    if mode in ("RGBA", "LA"):
+                        self.assertEqual(rendered.getpixel((0, 0))[-1], 64)
+
     def test_limits_reject_large_decode_and_transformation(self):
         with self.assertRaisesRegex(ValueError, "12 megapixels"):
             open_image(BytesIO(sample((8193, 1))))
@@ -185,6 +204,45 @@ class AppTests(unittest.TestCase):
 
     def button(self, app, label):
         return next(button for button in app.button if button.label == label)
+
+    def test_preview_encodes_only_when_the_working_image_changes(self):
+        fixture = sample((1600, 1000), (150, 60, 10, 100))
+        alternate = sample((1600, 1000), (10, 100, 150, 40))
+        app = self.start()
+        saves = []
+        real_save = Image.Image.save
+
+        def track_save(image, fp, format=None, **params):
+            saves.append((image.size, format))
+            return real_save(image, fp, format, **params)
+
+        with patch.object(Image.Image, "save", track_save):
+            app.file_uploader[0].upload("preview.png", fixture, "image/png").run()
+            self.assertEqual(saves, [((960, 600), "PNG")])
+            app.selectbox(key="output_format").select("JPEG").run()
+            app.slider(key="jpeg_quality").set_value(65).run()
+            self.assertEqual(saves, [((960, 600), "PNG")])
+            self.button(app, "Prepare download").click().run()
+            self.assertEqual(saves[-1], ((1600, 1000), "JPEG"))
+            self.assertEqual(len(saves), 2)
+
+            app.selectbox(key="edit_type").select("Rotate").run()
+            self.button(app, "Apply edit").click().run()
+            self.assertEqual(saves[-1], ((400, 640), "PNG"))
+            self.button(app, "Undo last edit").click().run()
+            self.assertEqual(saves[-1], ((960, 600), "PNG"))
+            self.button(app, "Apply edit").click().run()
+            self.button(app, "Reset to original").click().run()
+            self.assertEqual(saves[-2:], [((400, 640), "PNG"), ((960, 600), "PNG")])
+            app.file_uploader[0].set_value(("preview.png", alternate, "image/png")).run()
+            self.assertEqual(len(saves), 7)
+            with Image.open(BytesIO(app.session_state.editor["preview"][0])) as rendered:
+                self.assertEqual(rendered.size, (960, 600))
+                self.assertAlmostEqual(rendered.getpixel((100, 100))[3], 40, delta=1)
+            app.file_uploader[0].clear().run()
+            self.assertEqual(app.session_state.editor, {})
+            self.assertEqual(len(saves), 7)
+            self.assertFalse(app.exception)
 
     def test_upload_resize_rotate_and_download_persist_across_reruns(self):
         app = self.start()
