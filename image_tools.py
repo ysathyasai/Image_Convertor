@@ -5,7 +5,7 @@ from io import BytesIO
 from math import ceil, cos, radians, sin
 from pathlib import PurePosixPath
 
-from PIL import Image, ImageCms, ImageOps
+from PIL import Image, ImageCms, ImageOps, features
 
 MAX_UPLOAD_MB = 20
 MAX_SIDE = 8_192
@@ -16,6 +16,7 @@ OUTPUTS = {
     "PNG": (".png", "image/png"),
     "BMP": (".bmp", "image/bmp"),
     "GIF": (".gif", "image/gif"),
+    "WEBP": (".webp", "image/webp"),
 }
 
 
@@ -177,6 +178,11 @@ def export(image, source_name, output_format, quality=85):
             image = image.convert("RGB")
     elif output_format == "GIF":
         image, options = gif_frame(image)
+    elif output_format == "WEBP":
+        if not features.check("webp"):
+            raise ValueError("This Pillow build does not support WebP.")
+        # Keep even the RGB values under fully transparent pixels.
+        options.update(lossless=True, exact=True)
 
     if output_format == "JPEG":
         options.update(quality=quality, optimize=True)

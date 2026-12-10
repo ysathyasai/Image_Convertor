@@ -40,6 +40,7 @@ class ImageTests(unittest.TestCase):
             "PNG": ("sample.png", "image/png"),
             "BMP": ("sample.bmp", "image/bmp"),
             "GIF": ("sample.gif", "image/gif"),
+            "WEBP": ("sample.webp", "image/webp"),
         }
         for fmt, (filename, mime) in formats.items():
             with self.subTest(fmt=fmt):
@@ -50,6 +51,29 @@ class ImageTests(unittest.TestCase):
                     self.assertEqual(decoded.convert("RGBA").getpixel((0, 0))[3], 255 if fmt in ("JPEG", "BMP") else 0)
                     if fmt in ("JPEG", "BMP"):
                         self.assertEqual(decoded.convert("RGB").getpixel((0, 0)), (255, 255, 255))
+
+    def test_webp_export_preserves_pixels_and_omits_metadata(self):
+        pixels = [(201, 35, 89, 0), (4, 37, 225, 1), (100, 120, 140, 127), (132, 51, 204, 255)]
+        image = Image.new("RGBA", (2, 2))
+        image.putdata(pixels)
+        exif = image.getexif()
+        exif[315] = "Synthetic source metadata"
+        image.info.update(exif=exif.tobytes(), icc_profile=DISPLAY_P3, xmp=b"<xmp>synthetic</xmp>")
+        result = export(image, "photo.png", "WEBP")
+        self.assertEqual((result.filename, result.mime, result.output_format, result.jpeg_quality),
+                         ("photo.webp", "image/webp", "WEBP", None))
+        self.assertEqual((result.data[:4], result.data[8:12]), (b"RIFF", b"WEBP"))
+        with Image.open(BytesIO(result.data)) as decoded:
+            self.assertEqual((decoded.format, decoded.size, decoded.n_frames), ("WEBP", (2, 2), 1))
+            self.assertEqual(decoded.convert("RGBA").tobytes(), image.tobytes())
+            self.assertFalse(decoded.getexif())
+            self.assertFalse({"icc_profile", "xmp"} & decoded.info.keys())
+        self.assertTrue(image.info.get("exif"))
+
+    def test_webp_without_codec_is_not_silently_relabelled(self):
+        with patch("image_tools.features.check", return_value=False):
+            with self.assertRaisesRegex(ValueError, "does not support WebP"):
+                export(Image.new("RGB", (3, 3)), "photo.png", "WEBP")
 
     def test_gif_has_a_fixed_alpha_cutoff_and_does_not_change_working_pixels(self):
         colors = [(180, 30, 60, alpha) for alpha in (0, 1, 64, 127, 128, 254, 255)]
@@ -224,6 +248,23 @@ class AppTests(unittest.TestCase):
 
     def button(self, app, label):
         return next(button for button in app.button if button.label == label)
+
+    def test_webp_download_uses_a_matching_format_without_replacing_prepared_bytes_early(self):
+        app = self.start()
+        app.file_uploader[0].upload("image.png", sample(color=(150, 60, 10, 128)), "image/png").run()
+        self.button(app, "Prepare download").click().run()
+        png = app.session_state.editor["download"]
+        app.selectbox(key="output_format").select("WEBP").run()
+        self.assertTrue(app.warning)
+        self.assertEqual(app.session_state.editor["download"].data, png.data)
+        self.button(app, "Prepare download").click().run()
+        self.assertFalse(app.warning)
+        self.assertEqual(app.download_button[0].label, "Download image.webp")
+        result = app.session_state.editor["download"]
+        self.assertEqual((result.mime, result.jpeg_quality), ("image/webp", None))
+        with Image.open(BytesIO(result.data)) as decoded:
+            self.assertEqual(decoded.getpixel((0, 0)), (150, 60, 10, 128))
+        self.assertFalse(app.exception)
 
     def test_fit_resize_exports_without_stretching_and_keeps_undo_on_no_op(self):
         app = self.start()

@@ -133,6 +133,8 @@ def main():
         st.caption("BMP uses a white background for transparent pixels.")
     elif output_format == "GIF":
         st.caption("GIF keeps one frame, reduces colors, and rounds transparency to fully clear or opaque. Use PNG for smooth transparency.")
+    elif output_format == "WEBP":
+        st.caption("WebP uses lossless compression and keeps transparency. It may not be smaller than PNG.")
     if st.button("Prepare download", type="primary"):
         try:
             state["download"] = export(state["working"], uploaded.name, output_format, quality)
