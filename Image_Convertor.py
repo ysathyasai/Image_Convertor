@@ -110,6 +110,13 @@ def main():
             state["download"] = None
             st.error("Couldn't encode the image in this format. Try PNG or a smaller image.")
     if result := state["download"]:
+        prepared_format = result.output_format
+        if result.jpeg_quality is not None:
+            prepared_format += f", quality {result.jpeg_quality}"
+        st.caption(f"Prepared: {prepared_format} ({len(result.data):,} bytes)")
+        selected_quality = quality if output_format == "JPEG" else None
+        if (result.output_format, result.jpeg_quality) != (output_format, selected_quality):
+            st.warning("Export settings changed. Select Prepare download to create a file with the new settings.")
         st.download_button(f"Download {result.filename}", result.data, result.filename, result.mime, on_click="ignore")
     st.caption("By Yejju Sathya Sai")
 

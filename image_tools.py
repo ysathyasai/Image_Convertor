@@ -24,6 +24,8 @@ class Export:
     data: bytes
     filename: str
     mime: str
+    output_format: str
+    jpeg_quality: int | None
 
 
 def check_size(width, height):
@@ -128,4 +130,4 @@ def export(image, source_name, output_format, quality=85):
     options = {"quality": quality, "optimize": True} if output_format == "JPEG" else {}
     with BytesIO() as buffer:
         image.save(buffer, output_format, **options)
-        return Export(buffer.getvalue(), stem + suffix, mime)
+        return Export(buffer.getvalue(), stem + suffix, mime, output_format, options.get("quality"))
