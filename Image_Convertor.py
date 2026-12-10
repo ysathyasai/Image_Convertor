@@ -25,18 +25,32 @@ def operation_controls(image, *, crop_revision):
     if not apply:
         return None
     if operation == "Resize":
+        if (width, height) == image.size:
+            return image
         return resize(image, width, height)
     if operation == "Rotate":
         return rotate(image, angle)
     if operation == "Crop":
+        if (left, top, right, bottom) == (0, 0, image.width, image.height):
+            return image
         return crop(image, left, top, right, bottom)
-    return grayscale(image)
+    return image if image.mode in ("L", "LA") else grayscale(image)
 
 
 def set_working(state, image):
     state["working"] = image
     state["preview"] = preview(image)
     state["download"] = None
+
+
+def restore_edit(state, undo):
+    previous = state.pop("previous", None)
+    image = previous if undo else state["original"]
+    if image is not None:
+        set_working(state, image)
+        st.session_state["crop_revision"] += 1
+        for key in ("resize_width", "resize_height", "angle"):
+            st.session_state.pop(key, None)
 
 
 def set_upload(state, uploaded):
@@ -76,18 +90,24 @@ def main():
         st.error(state["error"])
         return
 
-    if st.button("Reset to original", disabled=state["working"] is state["original"]):
-        set_working(state, state["original"])
-        st.session_state["crop_revision"] += 1
-        for key in ("resize_width", "resize_height", "angle"):
-            st.session_state.pop(key, None)
+    actions = st.container()
     try:
         updated = operation_controls(state["working"], crop_revision=st.session_state["crop_revision"])
     except ValueError as error:
         st.error(str(error))
     else:
-        if updated is not None:
+        if updated is not None and updated is not state["working"]:
+            state["previous"] = state["working"]
             set_working(state, updated)
+
+    with actions:
+        st.button("Undo last edit", disabled="previous" not in state, on_click=restore_edit, args=(state, True))
+        st.button(
+            "Reset to original",
+            disabled=state["working"] is state["original"],
+            on_click=restore_edit,
+            args=(state, False),
+        )
 
     width, height = state["working"].size
     st.image(state["preview"], caption=f"Current image: {width} × {height}", width="content")
