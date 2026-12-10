@@ -161,6 +161,38 @@ class AppTests(unittest.TestCase):
         app.file_uploader[0].clear().run()
         self.assertEqual(app.session_state.editor, {})
 
+    def test_prepared_download_labels_keep_the_actual_settings(self):
+        app = self.start()
+        app.file_uploader[0].upload("sample.png", sample(color=(50, 80, 110, 255)), "image/png").run()
+        app.selectbox(key="output_format").select("JPEG").run()
+        self.button(app, "Prepare download").click().run()
+        prepared = app.session_state.editor["download"]
+        expected = f"Prepared: JPEG, quality 85 ({len(prepared.data):,} bytes)"
+        self.assertIn(expected, [caption.value for caption in app.caption])
+        self.assertFalse(app.warning)
+
+        app.slider(key="jpeg_quality").set_value(70).run()
+        self.assertIn(expected, [caption.value for caption in app.caption])
+        self.assertIn("Export settings changed", app.warning[0].value)
+        self.assertEqual(app.session_state.editor["download"].data, prepared.data)
+        app.slider(key="jpeg_quality").set_value(85).run()
+        self.assertFalse(app.warning)
+
+        app.selectbox(key="output_format").select("PNG").run()
+        self.assertIn(expected, [caption.value for caption in app.caption])
+        self.assertIn("Export settings changed", app.warning[0].value)
+        self.assertEqual(app.download_button[0].label, "Download sample.jpg")
+        self.assertEqual(app.session_state.editor["download"].data, prepared.data)
+
+        self.button(app, "Prepare download").click().run()
+        self.assertFalse(app.warning)
+        new = app.session_state.editor["download"]
+        self.assertEqual(app.download_button[0].label, "Download sample.png")
+        self.assertIn(f"Prepared: PNG ({len(new.data):,} bytes)", [caption.value for caption in app.caption])
+        with Image.open(BytesIO(new.data)) as decoded:
+            self.assertEqual((decoded.format, decoded.size), ("PNG", (80, 60)))
+        self.assertFalse(app.exception)
+
     def test_invalid_crop_and_reset_do_not_leave_stale_export(self):
         app = self.start()
         app.file_uploader[0].upload("sample.png", sample(), "image/png").run()
