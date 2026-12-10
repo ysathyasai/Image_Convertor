@@ -5,14 +5,14 @@ from io import BytesIO
 import streamlit as st
 from PIL import Image
 
-from image_tools import MAX_SIDE, MAX_UPLOAD_MB, OUTPUTS, center_crop, crop, encode_preview, export, flip, grayscale, open_image, resize, resize_to_fit, rotate
+from image_tools import MAX_SIDE, MAX_UPLOAD_MB, OUTPUTS, brightness, center_crop, crop, encode_preview, export, flip, grayscale, open_image, resize, resize_to_fit, rotate
 
 
 CROP_PRESETS = {"Center 1:1": (1, 1), "Center 4:5": (4, 5), "Center 16:9": (16, 9)}
 
 
 def operation_controls(image, *, crop_revision):
-    operation = st.selectbox("Edit type", ("Resize", "Rotate", "Flip", "Crop", "Grayscale"), key="edit_type")
+    operation = st.selectbox("Edit type", ("Resize", "Rotate", "Flip", "Crop", "Grayscale", "Brightness"), key="edit_type")
     preset = None
     if operation == "Crop":
         choice = st.selectbox("Crop mode", ("Manual", *CROP_PRESETS), key="crop_preset")
@@ -38,6 +38,8 @@ def operation_controls(image, *, crop_revision):
             bottom = st.number_input("Bottom", 0, image.height, image.height, key=f"bottom_{bounds}")
         elif operation == "Crop":
             st.caption("Keep the largest centered area with this exact aspect ratio.")
+        elif operation == "Brightness":
+            percent = st.slider("Brightness (%)", 25, 200, 100, key="brightness_percent")
         apply = st.form_submit_button("Apply edit", type="primary")
     if not apply:
         return None
@@ -57,6 +59,8 @@ def operation_controls(image, *, crop_revision):
         if (left, top, right, bottom) == (0, 0, image.width, image.height):
             return image
         return crop(image, left, top, right, bottom)
+    if operation == "Brightness":
+        return brightness(image, percent)
     return image if image.mode in ("L", "LA") else grayscale(image)
 
 
@@ -76,7 +80,7 @@ def restore_edit(state, undo):
     if image is not None:
         set_working(state, image)
         st.session_state["crop_revision"] += 1
-        for key in ("resize_width", "resize_height", "angle"):
+        for key in ("resize_width", "resize_height", "angle", "brightness_percent"):
             st.session_state.pop(key, None)
 
 
@@ -121,7 +125,7 @@ def main():
     if state.get("upload_id") != uploaded.file_id:
         set_upload(state, uploaded)
         st.session_state["crop_revision"] += 1
-        for key in ("resize_width", "resize_height", "resize_fit", "angle", "flip_direction", "crop_preset", "output_format", "jpeg_quality"):
+        for key in ("resize_width", "resize_height", "resize_fit", "angle", "flip_direction", "crop_preset", "brightness_percent", "output_format", "jpeg_quality"):
             st.session_state.pop(key, None)
     if "error" in state:
         st.error(state["error"])

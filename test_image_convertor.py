@@ -8,7 +8,7 @@ from PIL import Image, ImageCms
 from PIL.PngImagePlugin import PngInfo
 from streamlit.testing.v1 import AppTest
 
-from image_tools import center_crop, crop, encode_preview, export, flip, grayscale, open_image, preview, resize, resize_to_fit, rotate
+from image_tools import brightness, center_crop, crop, encode_preview, export, flip, grayscale, open_image, preview, resize, resize_to_fit, rotate
 
 APP = Path(__file__).with_name("Image_Convertor.py")
 
@@ -217,6 +217,23 @@ class ImageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "non-empty crop"):
             crop(edited, 5, 0, 5, 10)
 
+    def test_brightness_scales_color_and_luminance_but_never_alpha(self):
+        for mode, pixel, percent, expected in (
+            ("RGBA", (100, 200, 30, 127), 200, (200, 255, 60, 127)),
+            ("RGBA", (100, 200, 30, 0), 25, (25, 50, 8, 0)),
+            ("LA", (33, 254), 150, (50, 254)),
+            ("L", 77, 25, 19),
+            ("RGB", (0, 80, 255), 200, (0, 160, 255)),
+        ):
+            with self.subTest(mode=mode, percent=percent):
+                image = Image.new(mode, (1, 1), pixel)
+                result = brightness(image, percent)
+                self.assertEqual((result.mode, result.size, result.getpixel((0, 0))), (mode, (1, 1), expected))
+                self.assertEqual(image.getpixel((0, 0)), pixel)
+                self.assertIs(brightness(image, 100), image)
+        with self.assertRaisesRegex(ValueError, "25 and 200"):
+            brightness(Image.new("RGB", (1, 1)), 201)
+
     def test_center_crop_is_exact_centered_and_never_upscales(self):
         image = Image.new("RGBA", (27, 19))
         image.putdata([(x, y, 80, x + y) for y in range(19) for x in range(27)])
@@ -325,6 +342,28 @@ class AppTests(unittest.TestCase):
 
     def button(self, app, label):
         return next(button for button in app.button if button.label == label)
+
+    def test_brightness_neutral_keeps_download_and_adjustment_is_undoable(self):
+        app = self.start()
+        app.file_uploader[0].upload("dark.png", sample(color=(33, 80, 143, 64)), "image/png").run()
+        app.selectbox(key="edit_type").select("Brightness").run()
+        self.button(app, "Prepare download").click().run()
+        prepared = app.session_state.editor["download"]
+        self.button(app, "Apply edit").click().run()
+        self.assertEqual(app.session_state.editor["download"], prepared)
+        self.assertTrue(self.button(app, "Undo last edit").disabled)
+
+        app.slider(key="brightness_percent").set_value(150)
+        self.button(app, "Apply edit").click().run()
+        self.assertFalse(app.download_button)
+        self.button(app, "Prepare download").click().run()
+        with Image.open(BytesIO(app.session_state.editor["download"].data)) as result:
+            self.assertEqual((result.size, result.getpixel((0, 0))), ((80, 60), (50, 120, 215, 64)))
+        self.button(app, "Undo last edit").click().run()
+        self.assertFalse(app.download_button)
+        self.assertEqual(app.session_state.editor["working"].getpixel((0, 0)), (33, 80, 143, 64))
+        self.assertEqual(app.slider(key="brightness_percent").value, 100)
+        self.assertFalse(app.exception)
 
     def test_original_preview_does_not_change_the_edit_or_download(self):
         import streamlit as st
