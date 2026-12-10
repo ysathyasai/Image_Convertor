@@ -161,6 +161,21 @@ def grayscale(image):
     return gray
 
 
+def brightness(image, percent):
+    """Scale RGB or luminance values, leaving any alpha channel unchanged."""
+    if not isinstance(percent, int) or not 25 <= percent <= 200:
+        raise ValueError("Brightness must be between 25 and 200 percent.")
+    if percent == 100:
+        return image
+    if image.mode not in ("L", "LA", "RGB", "RGBA"):
+        raise ValueError("Brightness needs a grayscale or RGB working image.")
+    values = [min(255, (value * percent + 50) // 100) for value in range(256)]
+    # Pillow's point lookup table contains one 256-entry segment per band.
+    table = [value for band in image.getbands()
+             for value in (range(256) if band == "A" else values)]
+    return image.point(table)
+
+
 def gif_frame(image):
     """Map alpha to the GIF's one transparent palette entry."""
     if not image.has_transparency_data:
