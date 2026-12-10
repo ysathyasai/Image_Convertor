@@ -48,6 +48,8 @@ Pillow applies camera orientation before editing and converts supported embedded
 python -m unittest -v
 ```
 
-Tests cover image formats and the Streamlit uploader, editing, and download flow.
+Tests cover image formats, the uploader/edit/download flow through Streamlit AppTest, and the CLI using real subprocesses in temporary folders. A separate startup smoke launches Streamlit on loopback, checks its health response and serves the HTML shell, then stops it. It does not open a browser, upload any images to a server, or verify a deployment.
+
+Run just the startup check with `python -m unittest -v test_app_startup`.
 
 [Apache License 2.0](LICENSE)
