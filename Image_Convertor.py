@@ -61,8 +61,12 @@ def operation_controls(image, *, crop_revision):
 
 
 def set_working(state, image):
-    state["preview"] = encode_preview(image)
+    if image is state["original"] and "original_preview" in state:
+        state["preview"] = state["original_preview"]
+    else:
+        state["preview"] = encode_preview(image)
     state["working"] = image
+    st.session_state.pop("show_original", None)
     state["download"] = None
 
 
@@ -91,6 +95,7 @@ def set_upload(state, uploaded):
         state["original"] = original
         state["source_format"] = source_format
         set_working(state, original)
+        state["original_preview"] = state["preview"]
 
 
 def download_size_comparison(upload_bytes, download_bytes):
@@ -141,10 +146,20 @@ def main():
             args=(state, False),
         )
 
-    width, height = state["working"].size
-    data, preview_format = state["preview"]
+    showing_original = state["working"] is not state["original"] and st.toggle(
+        "Show original for comparison", key="show_original",
+        help="Only changes the preview. Edits and downloads still use the current image.",
+    )
+    if showing_original:
+        width, height = state["original"].size
+        data, preview_format = state["original_preview"]
+        caption = f"Original image: {width} × {height} (preview only)"
+    else:
+        width, height = state["working"].size
+        data, preview_format = state["preview"]
+        caption = f"Current image: {width} × {height}"
     with BytesIO(data) as rendered:
-        st.image(rendered, caption=f"Current image: {width} × {height}", width="content", output_format=preview_format)
+        st.image(rendered, caption=caption, width="content", output_format=preview_format)
     st.subheader("Export")
     output_format = st.selectbox(
         "Output format", tuple(OUTPUTS), index=tuple(OUTPUTS).index(state["source_format"]), key="output_format"

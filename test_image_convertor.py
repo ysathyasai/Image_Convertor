@@ -326,6 +326,49 @@ class AppTests(unittest.TestCase):
     def button(self, app, label):
         return next(button for button in app.button if button.label == label)
 
+    def test_original_preview_does_not_change_the_edit_or_download(self):
+        import streamlit as st
+        app = self.start()
+        app.file_uploader[0].upload("compare.png", sample(), "image/png").run()
+        app.number_input(key="resize_width").set_value(40)
+        self.button(app, "Apply edit").click().run()
+        self.button(app, "Prepare download").click().run()
+        before = app.session_state.editor["download"]
+        renders = []
+        image_widget = st.image
+
+        def capture(file, **kwargs):
+            with Image.open(BytesIO(file.getvalue())) as displayed:
+                renders.append((displayed.size, kwargs["caption"]))
+            return image_widget(file, **kwargs)
+
+        with patch("streamlit.image", side_effect=capture):
+            app.toggle(key="show_original").set_value(True).run()
+            self.assertEqual(renders[-1][0], (80, 60))
+            self.assertIn("Original image", renders[-1][1])
+            self.assertEqual(app.session_state.editor["working"].size, (40, 60))
+            self.assertEqual(app.session_state.editor["download"], before)
+
+            self.button(app, "Prepare download").click().run()
+            with Image.open(BytesIO(app.session_state.editor["download"].data)) as result:
+                self.assertEqual(result.size, (40, 60))
+
+            app.number_input(key="resize_width").set_value(30)
+            self.button(app, "Apply edit").click().run()
+            self.assertFalse(app.toggle(key="show_original").value)
+            self.assertEqual(renders[-1][0], (30, 60))
+            self.assertFalse(app.download_button)
+            self.button(app, "Undo last edit").click().run()
+            self.assertEqual(renders[-1][0], (40, 60))
+            app.toggle(key="show_original").set_value(True).run()
+            self.button(app, "Reset to original").click().run()
+            self.assertFalse(app.toggle)
+            self.assertEqual(renders[-1][0], (80, 60))
+            app.file_uploader[0].set_value(("compare.png", sample((40, 20)), "image/png")).run()
+            self.assertFalse(app.toggle)
+            self.assertEqual(renders[-1][0], (40, 20))
+        self.assertFalse(app.exception)
+
     def test_crop_preset_uses_current_canvas_and_preserves_manual_crop(self):
         original = Image.new("RGBA", (11, 7))
         original.putdata([(x, y, x + y, 10 * (x + y)) for y in range(7) for x in range(11)])
@@ -531,18 +574,18 @@ class AppTests(unittest.TestCase):
             self.button(app, "Apply edit").click().run()
             self.assertEqual(saves[-1], ((400, 640), "PNG"))
             self.button(app, "Undo last edit").click().run()
-            self.assertEqual(saves[-1], ((960, 600), "PNG"))
+            self.assertEqual(len(saves), 3)
             self.button(app, "Apply edit").click().run()
             self.button(app, "Reset to original").click().run()
-            self.assertEqual(saves[-2:], [((400, 640), "PNG"), ((960, 600), "PNG")])
+            self.assertEqual(saves[2:], [((400, 640), "PNG")] * 2)
             app.file_uploader[0].set_value(("preview.png", alternate, "image/png")).run()
-            self.assertEqual(len(saves), 7)
+            self.assertEqual(len(saves), 5)
             with Image.open(BytesIO(app.session_state.editor["preview"][0])) as rendered:
                 self.assertEqual(rendered.size, (960, 600))
                 self.assertAlmostEqual(rendered.getpixel((100, 100))[3], 40, delta=1)
             app.file_uploader[0].clear().run()
             self.assertEqual(app.session_state.editor, {})
-            self.assertEqual(len(saves), 7)
+            self.assertEqual(len(saves), 5)
             self.assertFalse(app.exception)
 
     def test_upload_resize_rotate_and_download_persist_across_reruns(self):
