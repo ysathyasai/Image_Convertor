@@ -94,6 +94,21 @@ def resize(image, width, height):
     return image.resize((width, height), Image.Resampling.LANCZOS)
 
 
+def resize_to_fit(image, max_width, max_height):
+    """Shrink to fit a bounding box without cropping or stretching."""
+    if not (1 <= max_width <= MAX_SIDE and 1 <= max_height <= MAX_SIDE):
+        raise ValueError("Resize bounds must be between 1 and 8,192 pixels per side.")
+    width, height = image.size
+    if width <= max_width and height <= max_height:
+        return image
+
+    # Round the scaled, non-limiting side to the nearest whole pixel.
+    # Clamp very narrow results to one pixel instead of asking Pillow for zero.
+    if max_width * height <= max_height * width:
+        return resize(image, max_width, max(1, (height * max_width + width // 2) // width))
+    return resize(image, max(1, (width * max_height + height // 2) // height), max_height)
+
+
 def rotate(image, angle):
     angle %= 360
     if angle == 0:
