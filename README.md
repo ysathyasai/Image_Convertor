@@ -21,6 +21,17 @@ python -m streamlit run Image_Convertor.py --server.address 127.0.0.1
 
 Open the local address printed by Streamlit.
 
+## Convert from the terminal
+
+With the same virtual environment active, run the following in PowerShell or Bash. No Streamlit server is needed.
+
+```text
+python image_cli.py "source photo.png" "converted photo.webp"
+python image_cli.py "source photo.png" "converted photo.jpg" --quality 75
+```
+
+This converts one still JPEG or PNG using the same size, color, and metadata rules as the editor. The output suffix chooses the format. JPEG quality is optional; WebP output is lossless. Choose a new filename in an existing folder: the command will not overwrite a file, including the input.
+
 ## Edit and export
 
 1. Upload a still JPEG or PNG up to 20 MB, 12 megapixels, and 8,192 pixels on either side.
