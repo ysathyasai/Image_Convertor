@@ -122,7 +122,8 @@ def rotate(image, angle):
     sine, cosine = abs(sin(radians(angle))), abs(cos(radians(angle)))
     width, height = image.size
     check_size(ceil(width * cosine + height * sine) + 2, ceil(width * sine + height * cosine) + 2)
-    return image.convert("RGBA").rotate(angle, Image.Resampling.BICUBIC, expand=True)
+    rgba = image if image.mode == "RGBA" else image.convert("RGBA")
+    return rgba.rotate(angle, Image.Resampling.BICUBIC, expand=True)
 
 
 def crop(image, left, top, right, bottom):
