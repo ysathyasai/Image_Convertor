@@ -8,7 +8,7 @@ from PIL import Image, ImageCms
 from PIL.PngImagePlugin import PngInfo
 from streamlit.testing.v1 import AppTest
 
-from image_tools import crop, encode_preview, export, flip, grayscale, open_image, preview, resize, resize_to_fit, rotate
+from image_tools import center_crop, crop, encode_preview, export, flip, grayscale, open_image, preview, resize, resize_to_fit, rotate
 
 APP = Path(__file__).with_name("Image_Convertor.py")
 
@@ -217,6 +217,22 @@ class ImageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "non-empty crop"):
             crop(edited, 5, 0, 5, 10)
 
+    def test_center_crop_is_exact_centered_and_never_upscales(self):
+        image = Image.new("RGBA", (27, 19))
+        image.putdata([(x, y, 80, x + y) for y in range(19) for x in range(27)])
+        for ratio, box in (((1, 1), (4, 0, 23, 19)),
+                           ((4, 5), (7, 2, 19, 17)),
+                           ((16, 9), (5, 5, 21, 14))):
+            with self.subTest(ratio=ratio):
+                wanted = image.crop(box)
+                actual = center_crop(image, *ratio)
+                self.assertEqual((actual.size, actual.mode, actual.tobytes()),
+                                 (wanted.size, wanted.mode, wanted.tobytes()))
+        exact = Image.new("L", (32, 18))
+        self.assertIs(center_crop(exact, 16, 9), exact)
+        with self.assertRaisesRegex(ValueError, "too small"):
+            center_crop(Image.new("RGB", (8, 8)), 16, 9)
+
     def test_flip_of_a_single_pixel_axis_keeps_the_working_image(self):
         narrow = Image.new("RGBA", (1, 4), (10, 20, 30, 128))
         wide = Image.new("LA", (4, 1), (100, 128))
@@ -309,6 +325,40 @@ class AppTests(unittest.TestCase):
 
     def button(self, app, label):
         return next(button for button in app.button if button.label == label)
+
+    def test_crop_preset_uses_current_canvas_and_preserves_manual_crop(self):
+        original = Image.new("RGBA", (11, 7))
+        original.putdata([(x, y, x + y, 10 * (x + y)) for y in range(7) for x in range(11)])
+        with BytesIO() as fixture:
+            original.save(fixture, "PNG")
+            source = fixture.getvalue()
+        app = self.start()
+        app.file_uploader[0].upload("crop.png", source, "image/png").run()
+        app.selectbox(key="edit_type").select("Crop").run()
+        self.assertEqual(app.selectbox(key="crop_preset").value, "Manual")
+        left = next(item for item in app.number_input if item.label == "Left")
+        left.set_value(1)
+        self.button(app, "Apply edit").click().run()
+        self.assertEqual(app.session_state.editor["working"].size, (10, 7))
+        self.button(app, "Prepare download").click().run()
+
+        app.selectbox(key="crop_preset").select("Center 4:5").run()
+        self.assertFalse(any(item.label == "Left" for item in app.number_input))
+        self.button(app, "Apply edit").click().run()
+        self.assertFalse(app.download_button)
+        self.button(app, "Prepare download").click().run()
+        with Image.open(BytesIO(app.session_state.editor["download"].data)) as decoded:
+            self.assertEqual(decoded.size, (4, 5))
+            self.assertEqual(decoded.tobytes(), original.crop((4, 1, 8, 6)).tobytes())
+        self.button(app, "Undo last edit").click().run()
+        self.assertEqual(app.session_state.editor["working"].tobytes(), original.crop((1, 0, 11, 7)).tobytes())
+        self.button(app, "Prepare download").click().run()
+
+        app.selectbox(key="crop_preset").select("Center 16:9").run()
+        self.button(app, "Apply edit").click().run()
+        self.assertIn("too small for an exact 16:9 crop", app.error[0].value)
+        self.assertTrue(app.download_button)
+        self.assertFalse(app.exception)
 
     def test_flip_both_directions_with_download_undo_and_reset(self):
         original = Image.new("RGBA", (3, 2))

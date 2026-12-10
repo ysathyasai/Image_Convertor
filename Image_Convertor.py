@@ -5,11 +5,18 @@ from io import BytesIO
 import streamlit as st
 from PIL import Image
 
-from image_tools import MAX_SIDE, MAX_UPLOAD_MB, OUTPUTS, crop, encode_preview, export, flip, grayscale, open_image, resize, resize_to_fit, rotate
+from image_tools import MAX_SIDE, MAX_UPLOAD_MB, OUTPUTS, center_crop, crop, encode_preview, export, flip, grayscale, open_image, resize, resize_to_fit, rotate
+
+
+CROP_PRESETS = {"Center 1:1": (1, 1), "Center 4:5": (4, 5), "Center 16:9": (16, 9)}
 
 
 def operation_controls(image, *, crop_revision):
     operation = st.selectbox("Edit type", ("Resize", "Rotate", "Flip", "Crop", "Grayscale"), key="edit_type")
+    preset = None
+    if operation == "Crop":
+        choice = st.selectbox("Crop mode", ("Manual", *CROP_PRESETS), key="crop_preset")
+        preset = CROP_PRESETS.get(choice)
     with st.form("edit"):
         if operation == "Resize":
             width = st.number_input("Width", 1, MAX_SIDE, image.width, key="resize_width")
@@ -22,13 +29,15 @@ def operation_controls(image, *, crop_revision):
             angle = st.slider("Counterclockwise rotation (degrees)", 0, 359, 90, key="angle")
         elif operation == "Flip":
             direction = st.selectbox("Flip direction", ("Left to right", "Top to bottom"), key="flip_direction")
-        elif operation == "Crop":
+        elif operation == "Crop" and preset is None:
             # A replacement or reset gets fresh bounds even at the same dimensions.
             bounds = f"{crop_revision}_{image.width}x{image.height}"
             left = st.number_input("Left", 0, image.width, key=f"left_{bounds}")
             top = st.number_input("Top", 0, image.height, key=f"top_{bounds}")
             right = st.number_input("Right", 0, image.width, image.width, key=f"right_{bounds}")
             bottom = st.number_input("Bottom", 0, image.height, image.height, key=f"bottom_{bounds}")
+        elif operation == "Crop":
+            st.caption("Keep the largest centered area with this exact aspect ratio.")
         apply = st.form_submit_button("Apply edit", type="primary")
     if not apply:
         return None
@@ -43,6 +52,8 @@ def operation_controls(image, *, crop_revision):
     if operation == "Flip":
         return flip(image, vertical=direction == "Top to bottom")
     if operation == "Crop":
+        if preset is not None:
+            return center_crop(image, *preset)
         if (left, top, right, bottom) == (0, 0, image.width, image.height):
             return image
         return crop(image, left, top, right, bottom)
@@ -105,7 +116,7 @@ def main():
     if state.get("upload_id") != uploaded.file_id:
         set_upload(state, uploaded)
         st.session_state["crop_revision"] += 1
-        for key in ("resize_width", "resize_height", "resize_fit", "angle", "flip_direction", "output_format", "jpeg_quality"):
+        for key in ("resize_width", "resize_height", "resize_fit", "angle", "flip_direction", "crop_preset", "output_format", "jpeg_quality"):
             st.session_state.pop(key, None)
     if "error" in state:
         st.error(state["error"])
